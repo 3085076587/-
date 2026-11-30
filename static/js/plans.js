@@ -107,6 +107,41 @@
     return `<span class="commission-warn" title="${safe}" aria-label="佣金格式可能有问题">!</span>`;
   }
 
+  // 名称里有没有写佣金，跟后端 plan_commission_sync 的宽松规则一致：佣金 + 数字（可有冒号和 %）。
+  const COMMISSION_NAME_RE = /佣金\s*[:：]?\s*[0-9]+(?:[.．][0-9]+)?\s*%?/;
+
+  function nameHasCommission(name) {
+    return COMMISSION_NAME_RE.test(String(name || ""));
+  }
+
+  function missingCommissionPlans() {
+    return plansAll.filter((row) => !nameHasCommission(row.ad_name));
+  }
+
+  function showCommissionNotice() {
+    const modal = el("commission-modal");
+    const list = el("commission-modal-list");
+    if (!modal || !list) return;
+    const missing = missingCommissionPlans();
+    if (!missing.length) {
+      modal.classList.add("hidden");
+      return;
+    }
+    el("commission-modal-title").textContent = `有 ${missing.length} 个计划名称里没写佣金`;
+    list.innerHTML = missing
+      .map((item) => `<div class="commission-row">
+        <span class="commission-name">${esc(item.ad_name || "-")}</span>
+        <span class="commission-shop">${esc(item.advertiser_name || "")}</span>
+        <span class="commission-id">ID: ${item.ad_id}</span>
+      </div>`)
+      .join("");
+    modal.classList.remove("hidden");
+  }
+
+  function closeCommissionNotice() {
+    el("commission-modal").classList.add("hidden");
+  }
+
   function refundRatio(value) {
     let n = Number(value);
     if (!Number.isFinite(n) || n < 0) return null;
@@ -547,6 +582,7 @@
       renderPeople();
       applyVisible();
       await migrateLocalCommission();
+      showCommissionNotice();
     } catch (err) {
       el("plan-tbody").innerHTML = `<tr><td colspan="17" class="empty">${esc(err.message || "拉取失败")}</td></tr>`;
       el("plan-hint").textContent = err.message || "拉取失败";
@@ -916,6 +952,10 @@
   el("op-drawer").addEventListener("click", (event) => {
     if (event.target === el("op-drawer")) closeOpDrawer();
   });
+  el("btn-commission-close").addEventListener("click", closeCommissionNotice);
+  el("commission-modal").addEventListener("click", (event) => {
+    if (event.target === el("commission-modal")) closeCommissionNotice();
+  });
   el("op-pick").addEventListener("change", () => {
     if (!opAdId) return;
     if (el("op-pick").checked) pickedIds.add(opAdId);
@@ -928,7 +968,9 @@
     deletePlans([item]).catch((err) => toast(err.message, "error"));
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !el("op-drawer").classList.contains("hidden")) closeOpDrawer();
+    if (event.key !== "Escape") return;
+    if (!el("commission-modal").classList.contains("hidden")) closeCommissionNotice();
+    if (!el("op-drawer").classList.contains("hidden")) closeOpDrawer();
   });
   el("btn-log-search").addEventListener("click", () => {
     loadPlanLogs(1).catch((err) => toast(err.message, "error"));

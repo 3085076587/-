@@ -1669,3 +1669,44 @@ th.sortable:hover,
     color: var(--warn);
     font-size: 12px;
 }
+
+.modal-commission {
+    width: min(680px, 92vw);
+}
+
+.commission-list {
+    max-height: 46vh;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    margin-top: 4px;
+}
+
+.commission-row {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+}
+
+.commission-row:last-child {
+    border-bottom: 0;
+}
+
+.commission-row .commission-name {
+    flex: 1;
+    word-break: break-all;
+}
+
+.commission-row .commission-shop {
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.commission-row .commission-id {
+    color: var(--text-secondary);
+    white-space: nowrap;
+    font-family: monospace;
+}
