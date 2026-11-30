@@ -11,6 +11,7 @@
   let selectedPerson = "";
   let focusAdvertiser = "";
   let statusFilter = "";
+  let shopFilter = "";
   let listMeta = null;
   let sortKey = "stat_cost";
   let sortAsc = false;
@@ -460,7 +461,29 @@
     renderPeople();
   }
 
+  function fillShopOptions() {
+    const box = el("plan-shop");
+    if (!box) return;
+    const shops = new Map();
+    plansAll.forEach((row) => {
+      const id = String(row.advertiser_id || "");
+      if (!id) return;
+      const name = row.advertiser_name || id;
+      if (!shops.has(id)) shops.set(id, name);
+    });
+    const names = [...shops.entries()].sort((a, b) => a[1].localeCompare(b[1], "zh"));
+    const stillThere = shopFilter && names.some(([id]) => id === shopFilter);
+    if (!stillThere) shopFilter = "";
+    box.innerHTML =
+      '<option value="">全部店铺</option>' +
+      names
+        .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
+        .join("");
+    box.value = shopFilter;
+  }
+
   function renderPeople() {
+    fillShopOptions();
     const box = el("plan-people");
     if (!box) return;
     const counts = new Map();
@@ -515,6 +538,7 @@
   function applyVisible() {
     plansCache = plansAll.filter((row) => {
       if (focusAdvertiser && String(row.advertiser_id) !== String(focusAdvertiser)) return false;
+      if (shopFilter && String(row.advertiser_id) !== shopFilter) return false;
       if (selectedPerson && (row.person || ownerOf(row)) !== selectedPerson) return false;
       if (statusFilter === "running" && !row.enabled) return false;
       if (statusFilter === "off" && row.enabled) return false;
@@ -812,6 +836,10 @@
   });
   el("plan-status").addEventListener("change", () => {
     statusFilter = el("plan-status").value;
+    if (plansAll.length) applyVisible();
+  });
+  el("plan-shop").addEventListener("change", () => {
+    shopFilter = el("plan-shop").value;
     if (plansAll.length) applyVisible();
   });
   el("plan-range").addEventListener("change", () => {
