@@ -8,3 +8,5 @@ logs/
 tools/
 dump.rdb
 float
+.workbuddy/
+.idea/
