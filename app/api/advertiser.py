@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.response import ok
 from app.services import advertiser_dashboard as advertiser_dashboard_service
-from app.services import account_report_service, advertiser_service, dashboard_cache, overview_service
+from app.services import account_report_service, account_scope, advertiser_service, dashboard_cache, overview_service
 from app.services.account_access import current_username, is_admin, people_for_visible, visible_advertiser_ids
 
 router = APIRouter(tags=["Advertiser"])
@@ -103,7 +103,36 @@ async def get_advertiser_dashboard(
     refresh: bool = Query(False, description="仅对 today/7/30 生效：按人名重拉"),
     start_date: str | None = Query(None, description="自定义开始 yyyy-MM-dd"),
     end_date: str | None = Query(None, description="自定义结束 yyyy-MM-dd"),
+    agent_id: int | None = Query(None, description="授权账号。空着表示全部"),
+    all_agents: int = Query(0, description="1 时合并全部授权账号"),
     db: Session = Depends(get_db),
+):
+    username = current_username(request)
+    if is_admin(username) and (int(all_agents or 0) == 1 or agent_id):
+        targets = overview_service.auth_scopes(db, None if int(all_agents or 0) == 1 else agent_id)
+        if targets:
+            parts = []
+            for agent, name, kind in targets:
+                with account_scope.activated_agent(agent, kind, name):
+                    parts.append(
+                        await _load_dashboard(request, range, refresh, start_date, end_date, db)
+                    )
+            if len(parts) == 1:
+                return ok(parts[0])
+            merged = dashboard_cache.merge_dashboards(parts)
+            merged["viewer"] = username
+            merged["viewer_scope"] = "全部账号"
+            return ok(merged)
+    return ok(await _load_dashboard(request, range, refresh, start_date, end_date, db))
+
+
+async def _load_dashboard(
+    request: Request,
+    range: str | None,
+    refresh: bool,
+    start_date: str | None,
+    end_date: str | None,
+    db: Session,
 ):
     username = current_username(request)
     people = _people_for(db, username)
@@ -121,7 +150,7 @@ async def get_advertiser_dashboard(
         _keep_visible_accounts(data, allowed)
         advertiser_service.ensure_seen_advertisers(db, data.get("accounts") or [])
         await _attach_profits(db, data)
-        return ok(_stamp(data, username))
+        return _stamp(data, username)
 
     today = date.today().isoformat()
     start = start_date or today
@@ -140,7 +169,7 @@ async def get_advertiser_dashboard(
         data["range"] = "custom"
         _keep_visible_accounts(data, allowed)
         await _attach_profits(db, data)
-        return ok(_stamp(data, username))
+        return _stamp(data, username)
     if is_admin(username):
         rows = await advertiser_dashboard_service.load_roi2_accounts(start, end)
         discovered = advertiser_dashboard_service.people_from_accounts(rows)
@@ -157,7 +186,7 @@ async def get_advertiser_dashboard(
     data["range"] = "custom"
     _keep_visible_accounts(data, allowed)
     await _attach_profits(db, data)
-    return ok(_stamp(data, username))
+    return _stamp(data, username)
 
 
 @router.get(

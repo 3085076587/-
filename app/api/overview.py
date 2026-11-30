@@ -27,6 +27,8 @@ async def overview_summary(
     start_date: str | None = Query(None, description="开始 yyyy-MM-dd，默认今天"),
     end_date: str | None = Query(None, description="结束 yyyy-MM-dd，默认今天"),
     person: str | None = Query(None, description="运营姓名，仅 admin 可指定"),
+    agent_id: int | None = Query(None, description="授权账号。空着表示全部"),
+    all_agents: int = Query(0, description="1 时合并全部授权账号"),
     refresh: bool = Query(False, description="忽略缓存强制重拉"),
     db: Session = Depends(get_db),
 ):
@@ -38,31 +40,17 @@ async def overview_summary(
         people = [person] if person else None
     else:
         people = [username]
-    data = await overview_service.build_overview(db, start, end, people, force=refresh)
-    return ok(data)
-
-
-@router.get("/overview/compare", summary="两个授权账号的总览和合计")
-async def overview_compare(
-    request: Request,
-    start_date: str | None = Query(None, description="开始 yyyy-MM-dd，默认今天"),
-    end_date: str | None = Query(None, description="结束 yyyy-MM-dd，默认今天"),
-    db: Session = Depends(get_db),
-):
-    username = current_username(request)
-    if not is_admin(username):
-        raise AppError("只有管理员可以看账号合计", code=40301)
-    today = date.today().isoformat()
-    start = start_date or today
-    end = end_date or today
-    try:
-        date.fromisoformat(start)
-        date.fromisoformat(end)
-    except ValueError as exc:
-        raise AppError("日期格式应为 yyyy-MM-dd", code=40001) from exc
-    if start > end:
-        raise AppError("开始日期不能晚于结束日期", code=40001)
-    data = await overview_service.build_accounts_compare(db, start, end)
+    if is_admin(username) and (int(all_agents or 0) == 1 or agent_id):
+        data = await overview_service.build_overview_for_accounts(
+            db,
+            start,
+            end,
+            people,
+            force=refresh,
+            agent_id=None if int(all_agents or 0) == 1 else agent_id,
+        )
+    else:
+        data = await overview_service.build_overview(db, start, end, people, force=refresh)
     return ok(data)
 
 

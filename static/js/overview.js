@@ -191,6 +191,14 @@
       .join("");
   }
 
+  function agentParams(qs) {
+    if (!isAdmin) return qs;
+    const picked = el("topbar-account") && el("topbar-account").value;
+    if (picked) qs.set("agent_id", picked);
+    else qs.set("all_agents", "1");
+    return qs;
+  }
+
   function dashboardQuery(start, end) {
     const today = todayISO();
     const qs = new URLSearchParams();
@@ -248,6 +256,7 @@
 
   async function loadRealProfits(start, end) {
     const qs = new URLSearchParams({ start_date: start, end_date: end, refresh: "0" });
+    agentParams(qs);
     const [resp, rows] = await Promise.all([
       fetch(`/api/plan/uni/board?${qs.toString()}`),
       api("/api/product/refund-rates"),
@@ -314,6 +323,7 @@
     const cacheKey = `${isAdmin && el("ov-person") ? el("ov-person").value : ""}|${day}`;
     if (dayRealCache.has(cacheKey)) return dayRealCache.get(cacheKey);
     const qs = new URLSearchParams({ start_date: day, end_date: day, refresh: "0" });
+    agentParams(qs);
     const data = parsePlanBody(await (await fetch(`/api/plan/uni/board?${qs.toString()}`)).text());
     let profit = 0;
     let count = 0;
@@ -823,8 +833,9 @@
     try {
       const qs = new URLSearchParams({ start_date: start, end_date: end });
       if (isAdmin && el("ov-person").value) qs.set("person", el("ov-person").value);
+      agentParams(qs);
       if (refreshing) qs.set("refresh", "true");
-      const dashQs = dashboardQuery(start, end).toString();
+      const dashQs = agentParams(dashboardQuery(start, end)).toString();
       const boardTask = refreshing
         ? null
         : api(`/api/advertiser/dashboard?${dashQs}`).catch(() => null);
@@ -912,7 +923,10 @@
   }
 
   el("btn-query").addEventListener("click", (e) => runQuery(e.currentTarget, true));
-  el("ov-range").addEventListener("change", async () => {
+  document.addEventListener("overview-account-change", () => {
+    if (querying) return;
+    runQuery(el("btn-query"), false);
+  });
     const key = el("ov-range").value;
     applyRange(key);
     if (key === "custom" || querying) return;
@@ -995,7 +1009,7 @@
       isAdmin = false;
     }
     if (isAdmin) el("person-field").classList.remove("hidden");
-    initCharts();
+    if (isAdmin) el("person-field").classList.remove("hidden");
     initTrendPicks();
     await load(false);
   })().catch((err) => toast(err.message, "error"));

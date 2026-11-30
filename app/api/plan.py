@@ -22,7 +22,7 @@ from app.schemas.plan import (
 )
 from app.clients import qianchuan_page
 from app.services import account_scope, dashboard_cache, overview_service, plan_service, plugin_auth, product_refund, product_refund_api, today_plan_cache, uni_create_service, uni_plan_service, workbench_session
-from app.services.account_access import assert_advertiser_access, assert_can_operate, current_username, visible_advertiser_ids
+from app.services.account_access import assert_advertiser_access, assert_can_operate, current_username, is_admin, visible_advertiser_ids
 
 logger = logging.getLogger("uvicorn.error")
 router = APIRouter(tags=["Plan"])
@@ -178,7 +178,58 @@ async def plan_board(
     start_date: str | None = Query(None, description="开始日期，默认今天"),
     end_date: str | None = Query(None, description="结束日期，默认今天"),
     refresh: int = Query(0, description="1 时今天也不读缓存，重新拉取"),
+    agent_id: int | None = Query(None, description="授权账号。空着表示全部"),
+    all_agents: int = Query(0, description="1 时合并全部授权账号"),
     db: Session = Depends(get_db),
+):
+    username = current_username(request)
+    if is_admin(username) and (int(all_agents or 0) == 1 or agent_id):
+        targets = overview_service.auth_scopes(db, None if int(all_agents or 0) == 1 else agent_id)
+        if targets:
+            parts = []
+            for agent, name, kind in targets:
+                with account_scope.activated_agent(agent, kind, name):
+                    parts.append(await _plan_board_current(request, start_date, end_date, refresh, db))
+            if len(parts) == 1:
+                return parts[0]
+            plans: list[dict] = []
+            accounts = cached_accounts = fetched_accounts = failed_accounts = 0
+            notes: list[str] = []
+            start = end = ""
+            for part in parts:
+                data = part.get("data") or {}
+                plans.extend(data.get("plans") or [])
+                accounts += int(data.get("accounts") or 0)
+                cached_accounts += int(data.get("cached_accounts") or 0)
+                fetched_accounts += int(data.get("fetched_accounts") or 0)
+                failed_accounts += int(data.get("failed_accounts") or 0)
+                start = data.get("start_date") or start
+                end = data.get("end_date") or end
+                note = str(data.get("note") or "").strip()
+                if note and note not in notes:
+                    notes.append(note)
+            return ok(
+                {
+                    "plans": plans,
+                    "total": len(plans),
+                    "accounts": accounts,
+                    "cached_accounts": cached_accounts,
+                    "fetched_accounts": fetched_accounts,
+                    "failed_accounts": failed_accounts,
+                    "start_date": start,
+                    "end_date": end,
+                    "note": "；".join(notes),
+                }
+            )
+    return await _plan_board_current(request, start_date, end_date, refresh, db)
+
+
+async def _plan_board_current(
+    request: Request,
+    start_date: str | None,
+    end_date: str | None,
+    refresh: int,
+    db: Session,
 ):
     today = date.today().isoformat()
     start = start_date or today

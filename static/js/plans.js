@@ -10,7 +10,7 @@
   let advertiserRows = [];
   let selectedPerson = "";
   let focusAdvertiser = "";
-  let onlyRunning = false;
+  let statusFilter = "";
   let listMeta = null;
   let sortKey = "stat_cost";
   let sortAsc = false;
@@ -318,7 +318,8 @@
   function renderPlans(list) {
     const tbody = el("plan-tbody");
     if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="15" class="empty">${onlyRunning ? "没有投放中的计划" : "暂无计划"}</td></tr>`;
+      const emptyText = statusFilter === "running" ? "没有投放中的计划" : statusFilter === "off" ? "没有未投放的计划" : "暂无计划";
+      tbody.innerHTML = `<tr><td colspan="17" class="empty">${emptyText}</td></tr>`;
       return;
     }
     const accountTotals = accountRealProfits(list);
@@ -329,7 +330,6 @@
           ? `<img class="plan-thumb" src="${item.product_image}" alt="">`
           : "";
         const profit = planProfit(item);
-        const rate = planProfitRate(item);
         const real = planRealProfit(item);
         const realRate = planRealProfitRate(item);
         const accountProfit = accountTotals.get(String(item.advertiser_id || ""));
@@ -357,21 +357,20 @@
             <div>预算 ${item.budget != null ? item.budget : "-"}</div>
             <div>ROI目标 <b>${fmtRoi(item.roi2_goal)}</b></div>
           </td>
+          <td class="col-rate">
+            <input class="rate-input" type="number" min="0" max="100" step="0.1" placeholder="佣金%" data-commission-id="${item.ad_id}" value="${commissionPct(item) == null ? "" : commissionPct(item)}">${commissionFormatWarn(item)}
+          </td>
           ${moneyCell(item.stat_cost)}
-          ${moneyCell(item.settle_amount)}
+          ${moneyCell(item.pay_amount)}
           <td class="col-num">${fmtRoi(item.pay_roi)}</td>
           <td class="col-num">${fmtRate(item.refund_rate_1h)}</td>
+          <td class="col-num">${fmtRoi(item.settle_roi)}</td>
+          ${moneyCell(item.settle_amount)}
+          <td class="col-rate">15.00%</td>
           <td class="col-rate">${apiRefundPercent(item) == null ? "-" : `${apiRefundPercent(item).toFixed(2)}%`}</td>
-          <td class="col-num${realRate != null && realRate < 0 ? " num-neg" : ""}" data-real-rate-for="${item.ad_id}">${fmtProfitRate(realRate)}</td>
+          <td class="col-num${profit != null && profit < 0 ? " num-neg" : ""}" data-profit-for="${item.ad_id}">${profit == null ? "-" : fmtMoney(profit)}</td>
           <td class="col-num${real != null && real < 0 ? " num-neg" : ""}" data-real-profit-for="${item.ad_id}">${real == null ? "-" : fmtMoney(real)}</td>
-          <td class="col-num${rate != null && rate < 0 ? " num-neg" : ""}" data-profit-rate-for="${item.ad_id}">${fmtProfitRate(rate)}</td>
-          <td class="col-profit">
-            <div class="profit-with-rate">
-              <span class="profit-num${profit != null && profit < 0 ? " num-neg" : ""}" data-profit-for="${item.ad_id}">${profit == null ? "-" : fmtMoney(profit)}</span>
-              <input class="rate-input" type="number" min="0" max="100" step="0.1" placeholder="佣金%" data-commission-id="${item.ad_id}" value="${commissionPct(item) == null ? "" : commissionPct(item)}">${commissionFormatWarn(item)}
-            </div>
-          </td>
-          <td class="col-count"><span class="countdown" data-remind-ad="${item.ad_id}">-</span></td>
+          <td class="col-num${realRate != null && realRate < 0 ? " num-neg" : ""}" data-real-rate-for="${item.ad_id}">${fmtProfitRate(realRate)}</td>
           <td class="col-op">
             <button class="btn btn-op" type="button" data-open-op="${item.ad_id}">操作</button>
           </td>
@@ -463,17 +462,12 @@
     });
   }
 
-  function paintRunningFilter() {
-    const card = el("plan-filter-on");
-    if (!card) return;
-    card.classList.toggle("active", onlyRunning);
-  }
-
   function applyVisible() {
     plansCache = plansAll.filter((row) => {
       if (focusAdvertiser && String(row.advertiser_id) !== String(focusAdvertiser)) return false;
       if (selectedPerson && (row.person || ownerOf(row)) !== selectedPerson) return false;
-      if (onlyRunning && !row.enabled) return false;
+      if (statusFilter === "running" && !row.enabled) return false;
+      if (statusFilter === "off" && row.enabled) return false;
       return true;
     });
     const alive = new Set(plansCache.map((row) => String(row.ad_id)));
@@ -486,7 +480,6 @@
     paintSortMarks();
     paintBatch();
     paintHint();
-    paintRunningFilter();
     if (opAdId) {
       const current = planById(opAdId);
       if (current && alive.has(opAdId)) paintDrawerSummary(current);
@@ -532,7 +525,7 @@
       return;
     }
     el("plan-hint").textContent = "正在读取各账户的计划…";
-    el("plan-tbody").innerHTML = '<tr><td colspan="15" class="empty">正在读取各账户的计划…</td></tr>';
+    el("plan-tbody").innerHTML = '<tr><td colspan="17" class="empty">正在读取各账户的计划…</td></tr>';
     const qs = new URLSearchParams({
       start_date: start,
       end_date: end,
@@ -555,7 +548,7 @@
       applyVisible();
       await migrateLocalCommission();
     } catch (err) {
-      el("plan-tbody").innerHTML = `<tr><td colspan="15" class="empty">${esc(err.message || "拉取失败")}</td></tr>`;
+      el("plan-tbody").innerHTML = `<tr><td colspan="17" class="empty">${esc(err.message || "拉取失败")}</td></tr>`;
       el("plan-hint").textContent = err.message || "拉取失败";
       throw err;
     }
@@ -757,9 +750,8 @@
     renderPeople();
     applyVisible();
   });
-  el("plan-filter-on").addEventListener("click", () => {
-    onlyRunning = !onlyRunning;
-    paintRunningFilter();
+  el("plan-status").addEventListener("change", () => {
+    statusFilter = el("plan-status").value;
     if (plansAll.length) applyVisible();
   });
   el("plan-range").addEventListener("change", () => {

@@ -1867,6 +1867,208 @@ def _refresh_real_rates(result: dict[str, Any]) -> None:
         point["real_profit_rate"] = round(profit / pay, 6) if pay > 0 else None
 
 
+def auth_scopes(db: Session, agent_id: int | None = None) -> list[tuple[int, str, str]]:
+    """授权账号。传入 agent_id 时只留那一个，否则按入库顺序返回全部。"""
+    rows: list[tuple[int, str, str]] = []
+    for row in token_store.list_token_rows(db):
+        if not row.agent_id:
+            continue
+        rows.append(
+            (int(row.agent_id), str(row.agent_name or row.agent_id), str(row.account_kind or "org"))
+        )
+    if not agent_id:
+        return rows
+    chosen = [item for item in rows if item[0] == int(agent_id)]
+    if not chosen:
+        raise AppError("没有这个授权账号", code=40401)
+    return chosen
+
+
+def _merge_tops(groups: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    bag: dict[str, dict[str, Any]] = {}
+    for rows in groups:
+        for row in rows or []:
+            key = str(row.get("pid") or row.get("name") or "")
+            if not key:
+                continue
+            cur = bag.setdefault(
+                key,
+                {
+                    "name": row.get("name") or "",
+                    "value": 0.0,
+                    "pid": row.get("pid"),
+                    "commission": row.get("commission"),
+                },
+            )
+            if row.get("name"):
+                cur["name"] = row["name"]
+            cur["value"] += float(row.get("value") or 0)
+    out = []
+    for item in bag.values():
+        item["value"] = round(float(item["value"]), 2)
+        out.append(item)
+    out.sort(key=lambda row: float(row["value"]), reverse=True)
+    return out[:TOP_N]
+
+
+def _merge_dated(groups: list[list[dict[str, Any]]], *, with_pay: bool) -> list[dict[str, Any]]:
+    bag: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for points in groups:
+        for point in points or []:
+            day = str(point.get("date") or "")
+            if not day:
+                continue
+            if day not in bag:
+                order.append(day)
+                bag[day] = {
+                    "date": day,
+                    "cost": 0.0,
+                    "profit": 0.0,
+                    "pay_amount": 0.0,
+                    "settle_amount": 0.0,
+                    "real_profit": None,
+                }
+            cur = bag[day]
+            cur["cost"] += float(point.get("cost") or 0)
+            cur["profit"] += float(point.get("profit") or 0)
+            if with_pay:
+                cur["pay_amount"] += float(point.get("pay_amount") or 0)
+                cur["settle_amount"] += float(point.get("settle_amount") or 0)
+            real = point.get("real_profit")
+            if real is not None:
+                cur["real_profit"] = float(cur["real_profit"] or 0) + float(real)
+    out = []
+    for day in order:
+        cur = bag[day]
+        pay = float(cur["pay_amount"])
+        profit = float(cur["profit"])
+        real = cur["real_profit"]
+        point = {
+            "date": day,
+            "cost": round(float(cur["cost"]), 2),
+            "profit": round(profit, 2),
+        }
+        if with_pay:
+            point["pay_amount"] = round(pay, 2)
+            point["settle_amount"] = round(float(cur["settle_amount"]), 2)
+            point["profit_rate"] = round(profit / pay, 6) if pay > 0 else None
+            point["real_profit"] = None if real is None else round(float(real), 2)
+            point["real_profit_rate"] = (
+                None if real is None or pay <= 0 else round(float(real) / pay, 6)
+            )
+        out.append(point)
+    return out
+
+
+def _merge_overview_parts(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """两个授权账号的数据总览合成一份。金额相加，ROI 和退款率用合计重算。"""
+    money = []
+    for part in parts:
+        board = part.get("workbench") or {}
+        kpis = part.get("kpis") or {}
+        money.append(
+            {
+                "stat_cost": board.get("stat_cost") if board.get("stat_cost") is not None else kpis.get("total_cost"),
+                "pay_amount": board.get("pay_amount"),
+                "settle_amount": board.get("settle_amount"),
+                "total_profit": kpis.get("total_profit"),
+                "refund_rate_1h": board.get("refund_rate_1h"),
+            }
+        )
+    summed = _sum_compare_boards(money)
+    people = _merge_people(*[list(part.get("people") or []) for part in parts])
+    people.sort(key=lambda row: float(row.get("cost") or 0), reverse=True)
+    errors: list[str] = []
+    notes: list[str] = []
+    cached_at = ""
+    from_cache = True
+    for part in parts:
+        for item in part.get("errors") or []:
+            text = str(item)
+            if text and text not in errors:
+                errors.append(text)
+        note = str(part.get("note") or "").strip()
+        if note and note not in notes:
+            notes.append(note)
+        if part.get("cached_at"):
+            cached_at = max(cached_at, str(part["cached_at"]))
+        if not part.get("from_cache"):
+            from_cache = False
+    first = parts[0]
+    return {
+        "start_date": first.get("start_date") or "",
+        "end_date": first.get("end_date") or "",
+        "kpis": {
+            "total_cost": summed["stat_cost"],
+            "total_profit": summed["total_profit"],
+            "people_count": len(people),
+        },
+        "people": people,
+        "product_cost_top": _merge_tops([list(part.get("product_cost_top") or []) for part in parts]),
+        "product_sales_top": _merge_tops([list(part.get("product_sales_top") or []) for part in parts]),
+        "from_cache": from_cache,
+        "cached_at": cached_at or None,
+        "errors": errors,
+        "note": " ".join(notes),
+        "trend": _merge_dated([list(part.get("trend") or []) for part in parts], with_pay=False) or None,
+        "trend_person": first.get("trend_person"),
+        "daily_trend": _merge_dated([list(part.get("daily_trend") or []) for part in parts], with_pay=True),
+        "workbench": {
+            "stat_cost": summed["stat_cost"],
+            "pay_amount": summed["pay_amount"],
+            "pay_roi": summed["pay_roi"],
+            "settle_amount": summed["settle_amount"],
+            "settle_roi": summed["settle_roi"],
+            "refund_rate_1h": summed["refund_rate_1h"],
+            "profit_rate": summed["profit_rate"],
+        },
+    }
+
+
+async def build_overview_for_accounts(
+    db: Session,
+    start: str,
+    end: str,
+    people: list[str] | None,
+    *,
+    force: bool = False,
+    agent_id: int | None = None,
+) -> dict[str, Any]:
+    """没指定授权账号时，每个账号各算一遍再合并。指定了就只算那一个。"""
+    targets = auth_scopes(db, agent_id)
+    if not targets:
+        return await build_overview(db, start, end, people, force=force)
+    parts: list[dict[str, Any]] = []
+    failed: list[str] = []
+    shared = f"{start}~{end}"
+    total = len(targets)
+    for index, (agent, name, kind) in enumerate(targets, start=1):
+        await set_progress(
+            shared,
+            status="running",
+            current=index - 1,
+            total=total,
+            message=f"正在读取 {name}",
+        )
+        with account_scope.activated_agent(agent, kind, name):
+            try:
+                parts.append(await build_overview(db, start, end, people, force=force))
+            except Exception:
+                logger.exception("数据总览读取失败 agent_id=%s", agent)
+                failed.append(name)
+    await set_progress(shared, status="done", current=total, total=total, message="完成")
+    if not parts:
+        raise AppError("授权账号的总览没有读出来")
+    if len(parts) == 1 and not failed:
+        return parts[0]
+    merged = _merge_overview_parts(parts)
+    if failed:
+        extra = "、".join(failed) + " 这次没有读出来"
+        merged["note"] = f"{merged.get('note') or ''} {extra}".strip()
+    return merged
+
+
 def _empty_compare_board() -> dict[str, Any]:
     return {
         "stat_cost": 0.0,

@@ -38,6 +38,14 @@
             <label>结束</label>
             <input type="date" id="plan-end">
           </div>
+          <div class="field">
+            <label>状态</label>
+            <select id="plan-status" aria-label="计划状态">
+              <option value="">全部</option>
+              <option value="running">投放中</option>
+              <option value="off">未投放</option>
+            </select>
+          </div>
           <button class="btn btn-primary" id="btn-load-plans">拉取计划</button>
           <button class="btn btn-accent" id="btn-create-plan" type="button">新建计划</button>
           <button class="btn" id="btn-delete-plans" type="button">批量删除</button>
@@ -54,7 +62,7 @@
           <div class="stat-card kpi-ref"><div class="stat-label">预估利润率</div><div class="stat-num" id="plan-sum-rate">-</div></div>
           <div class="stat-card kpi-ref"><div class="stat-label">利润</div><div class="stat-num" id="plan-sum-real-profit">-</div></div>
           <div class="stat-card kpi-ref"><div class="stat-label">利润率</div><div class="stat-num" id="plan-sum-real-rate">-</div></div>
-          <div class="stat-card kpi-ref is-filter" id="plan-filter-on" title="只看投放中">
+          <div class="stat-card kpi-ref">
             <div class="stat-label">投放中</div>
             <div class="stat-num" id="plan-sum-on">-</div>
           </div>
@@ -66,16 +74,18 @@
               <col class="col-info">
               <col class="col-status">
               <col class="col-budget">
+              <col class="col-rate">
+              <col class="col-num">
+              <col class="col-num">
               <col class="col-num">
               <col class="col-num">
               <col class="col-num">
               <col class="col-num">
               <col class="col-rate">
+              <col class="col-rate">
               <col class="col-num">
               <col class="col-num">
               <col class="col-num">
-              <col class="col-profit">
-              <col class="col-count">
               <col class="col-op">
             </colgroup>
             <thead>
@@ -87,26 +97,23 @@
                   <span class="sortable" data-sort="budget">预算 <span class="sort-ind"></span></span>
                   <span class="sortable" data-sort="roi2_goal">ROI目标 <span class="sort-ind"></span></span>
                 </th>
+                <th class="col-rate sortable" data-sort="commission_pct">产品佣金 <span class="sort-ind"></span></th>
                 <th class="col-num sortable" data-sort="stat_cost">整体消耗 <span class="sort-ind"></span></th>
-                <th class="col-num sortable" data-sort="settle_amount">净成交金额 <span class="sort-ind"></span></th>
+                <th class="col-num sortable" data-sort="pay_amount">整体支付金额 <span class="sort-ind"></span></th>
                 <th class="col-num sortable" data-sort="pay_roi">整体支付ROI <span class="sort-ind"></span></th>
-                <th class="col-num sortable" data-sort="refund_rate_1h">1小时内退款率 <span class="sort-ind"></span></th>
-                <th class="col-rate sortable" data-sort="actual_refund_rate">实际退款率% <span class="sort-ind"></span></th>
+                <th class="col-num sortable" data-sort="refund_rate_1h">1小时退款率 <span class="sort-ind"></span></th>
+                <th class="col-num sortable" data-sort="settle_roi">净成交ROI <span class="sort-ind"></span></th>
+                <th class="col-num sortable" data-sort="settle_amount">净成交金额 <span class="sort-ind"></span></th>
+                <th class="col-rate">预估退款率</th>
+                <th class="col-rate sortable" data-sort="actual_refund_rate">链接实时退款率 <span class="sort-ind"></span></th>
+                <th class="col-num sortable" data-sort="profit">预估利润 <span class="sort-ind"></span></th>
+                <th class="col-num sortable" data-sort="real_profit">实时利润 <span class="sort-ind"></span></th>
                 <th class="col-num sortable" data-sort="real_profit_rate">利润率 <span class="sort-ind"></span></th>
-                <th class="col-num sortable" data-sort="real_profit">利润 <span class="sort-ind"></span></th>
-                <th class="col-num sortable" data-sort="profit_rate">预估利润率 <span class="sort-ind"></span></th>
-                <th class="col-profit">
-                  <div class="profit-with-rate">
-                    <span class="sortable profit-num" data-sort="profit">预估利润 <span class="sort-ind"></span></span>
-                    <span class="sortable rate-head" data-sort="commission_pct">佣金% <span class="sort-ind"></span></span>
-                  </div>
-                </th>
-                <th class="col-count">提醒倒计时</th>
                 <th class="col-op">操作</th>
               </tr>
             </thead>
             <tbody id="plan-tbody">
-              <tr><td colspan="15" class="empty">正在读取各账户的计划</td></tr>
+              <tr><td colspan="17" class="empty">正在读取各账户的计划</td></tr>
             </tbody>
           </table>
         </div>
@@ -308,8 +315,8 @@
 <div id="reminder-stack" class="reminder-stack" aria-live="polite"></div>
 
 <script src="/static/js/common.js?v=20261103u"></script>
-<script src="/static/js/partials.js?v=20261123k"></script>
+<script src="/static/js/partials.js?v=20261130c"></script>
 <script src="/static/js/reminders.js"></script>
-<script src="/static/js/plans.js?v=20261124h"></script>
+<script src="/static/js/plans.js?v=20261130g"></script>
 </body>
 </html>

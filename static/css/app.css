@@ -234,7 +234,7 @@ body {
 .topbar-account {
     display: inline-flex;
     align-items: center;
-    max-width: 280px;
+    max-width: 360px;
     padding: 6px 12px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.85);
@@ -245,6 +245,12 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+select.topbar-account {
+    cursor: pointer;
+    outline: none;
+    min-width: 220px;
 }
 
 .topbar-account.hidden {
@@ -399,6 +405,23 @@ body {
     font-size: 20px;
     font-weight: 700;
     line-height: 1.3;
+}
+
+.title-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.agent-select {
+    height: 34px;
+    min-width: 220px;
+    border: 1px solid #d6d3d1;
+    border-radius: 8px;
+    padding: 0 10px;
+    background: #fff;
+    font-size: 14px;
 }
 
 .report-sub {
