@@ -128,13 +128,18 @@
       return;
     }
     el("commission-modal-title").textContent = `有 ${missing.length} 个计划名称里没写佣金`;
+    list.scrollTop = 0;
     list.innerHTML = missing
       .map((item) => `<div class="commission-row">
         <span class="commission-name">${esc(item.ad_name || "-")}</span>
-        <span class="commission-shop">${esc(item.advertiser_name || "")}</span>
-        <span class="commission-id">ID: ${item.ad_id}</span>
+        <span class="commission-meta">
+          <span class="commission-shop">${esc(item.advertiser_name || "")}</span>
+          <span class="commission-id">ID: ${item.ad_id}</span>
+        </span>
       </div>`)
       .join("");
+    const countNode = el("commission-modal-count");
+    if (countNode) countNode.textContent = `共 ${missing.length} 条`;
     modal.classList.remove("hidden");
   }
 
@@ -953,6 +958,7 @@
     if (event.target === el("op-drawer")) closeOpDrawer();
   });
   el("btn-commission-close").addEventListener("click", closeCommissionNotice);
+  el("btn-commission-x").addEventListener("click", closeCommissionNotice);
   el("commission-modal").addEventListener("click", (event) => {
     if (event.target === el("commission-modal")) closeCommissionNotice();
   });

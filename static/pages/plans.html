@@ -6,7 +6,7 @@
   <title>智能调控 · 千川方舟 ERP</title>
   <link rel="icon" type="image/png" href="/static/img/favicon.png">
   <link rel="apple-touch-icon" href="/static/img/logo.png">
-  <link rel="stylesheet" href="/static/css/app.css?v=20261124i">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261130a">
 </head>
 <body>
 <div class="layout">
@@ -313,11 +313,17 @@
 
 
 <div class="modal-mask hidden" id="commission-modal">
-  <div class="modal modal-commission">
-    <h3 id="commission-modal-title">有计划名称里没写佣金</h3>
-    <p class="hint">下面这些计划的名称里没有「佣金数字%」（例如 佣金5%），利润算不出来。把名称改成带佣金的格式后重新拉取即可。</p>
+  <div class="modal modal-commission" role="dialog" aria-labelledby="commission-modal-title">
+    <div class="commission-head">
+      <div class="commission-head-text">
+        <h3 id="commission-modal-title">有计划名称里没写佣金</h3>
+        <p class="hint">下面的计划名称里没有「佣金数字%」（例如 佣金5%），利润算不出来。改成带佣金的名称后重新拉取即可。</p>
+      </div>
+      <button class="commission-close" id="btn-commission-x" type="button" aria-label="关闭">&times;</button>
+    </div>
     <div class="commission-list" id="commission-modal-list"></div>
     <div class="modal-actions">
+      <span class="muted commission-count" id="commission-modal-count"></span>
       <button class="btn btn-accent" id="btn-commission-close" type="button">知道了</button>
     </div>
   </div>
@@ -328,6 +334,6 @@
 <script src="/static/js/common.js?v=20261103u"></script>
 <script src="/static/js/partials.js?v=20261130c"></script>
 <script src="/static/js/reminders.js"></script>
-<script src="/static/js/plans.js?v=20261130h"></script>
+<script src="/static/js/plans.js?v=20261130i"></script>
 </body>
 </html>
