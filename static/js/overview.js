@@ -930,6 +930,7 @@
   el("ov-range").addEventListener("change", async () => {
     const key = el("ov-range").value;
     applyRange(key);
+    syncRangePills();
     if (key === "custom" || querying) return;
     querying = true;
     try {
@@ -1002,6 +1003,7 @@
     el("ov-start").max = today;
     el("ov-range").value = "today";
     applyRange("today");
+    syncRangePills();
     await refreshTokenPill();
     try {
       const me = await api("/api/auth/me");
