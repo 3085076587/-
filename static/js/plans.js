@@ -130,13 +130,22 @@
     el("commission-modal-title").textContent = `有 ${missing.length} 个计划名称里没写佣金`;
     list.scrollTop = 0;
     list.innerHTML = missing
-      .map((item) => `<div class="commission-row">
-        <span class="commission-name">${esc(item.ad_name || "-")}</span>
-        <span class="commission-meta">
-          <span class="commission-shop">${esc(item.advertiser_name || "")}</span>
-          <span class="commission-id">ID: ${item.ad_id}</span>
-        </span>
-      </div>`)
+      .map((item) => {
+        const img = item.product_image
+          ? `<img class="plan-thumb" src="${item.product_image}" alt="">`
+          : `<div class="commission-thumb-empty">无图</div>`;
+        const shop = esc(item.advertiser_name || "");
+        return `<div class="commission-row">
+        ${img}
+        <div class="commission-text">
+          <span class="commission-name">${esc(item.ad_name || "-")}</span>
+          <span class="commission-meta">
+            <span class="commission-shop">来自：${shop || "未知账户"}</span>
+            <span class="commission-id">ID: ${item.ad_id}</span>
+          </span>
+        </div>
+      </div>`;
+      })
       .join("");
     const countNode = el("commission-modal-count");
     if (countNode) countNode.textContent = `共 ${missing.length} 条`;

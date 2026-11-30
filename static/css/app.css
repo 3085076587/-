@@ -1727,6 +1727,9 @@ th.sortable:hover,
 }
 
 .commission-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
     padding: 10px 20px;
     border-bottom: 1px solid var(--border);
     font-size: 13px;
@@ -1734,6 +1737,25 @@ th.sortable:hover,
 
 .commission-row:last-child {
     border-bottom: 0;
+}
+
+.commission-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.commission-thumb-empty {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    color: var(--text-secondary);
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #fff;
 }
 
 .commission-name {
@@ -1749,6 +1771,12 @@ th.sortable:hover,
     margin-top: 4px;
     color: var(--text-secondary);
     font-size: 12px;
+    flex-wrap: wrap;
+}
+
+.commission-meta .commission-shop {
+    color: #b45309;
+    font-weight: 600;
 }
 
 .commission-meta .commission-id {
