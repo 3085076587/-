@@ -48,9 +48,10 @@
           </div>
           <div class="field">
             <label>店铺</label>
-            <select id="plan-shop" aria-label="按店铺筛选">
-              <option value="">全部店铺</option>
-            </select>
+            <div class="shop-search" id="plan-shop-search">
+              <input id="plan-shop-input" type="text" placeholder="全部店铺，可输入搜索" autocomplete="off">
+              <div class="shop-options hidden" id="plan-shop-options"></div>
+            </div>
           </div>
           <button class="btn btn-primary" id="btn-load-plans">拉取计划</button>
           <button class="btn btn-accent" id="btn-create-plan" type="button">新建计划</button>
@@ -340,6 +341,6 @@
 <script src="/static/js/common.js?v=20261103u"></script>
 <script src="/static/js/partials.js?v=20261130d"></script>
 <script src="/static/js/reminders.js"></script>
-<script src="/static/js/plans.js?v=20261130l"></script>
+<script src="/static/js/plans.js?v=20261130m"></script>
 </body>
 </html>

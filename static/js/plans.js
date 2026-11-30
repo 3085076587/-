@@ -12,6 +12,7 @@
   let focusAdvertiser = "";
   let statusFilter = "";
   let shopFilter = "";
+  let shopList = [];
   let listMeta = null;
   let sortKey = "stat_cost";
   let sortAsc = false;
@@ -462,24 +463,53 @@
   }
 
   function fillShopOptions() {
-    const box = el("plan-shop");
-    if (!box) return;
     const shops = new Map();
     plansAll.forEach((row) => {
       const id = String(row.advertiser_id || "");
       if (!id) return;
-      const name = row.advertiser_name || id;
-      if (!shops.has(id)) shops.set(id, name);
+      if (!shops.has(id)) shops.set(id, row.advertiser_name || id);
     });
-    const names = [...shops.entries()].sort((a, b) => a[1].localeCompare(b[1], "zh"));
-    const stillThere = shopFilter && names.some(([id]) => id === shopFilter);
+    shopList = [...shops.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "zh"));
+    const stillThere = shopFilter && shopList.some((item) => item.id === shopFilter);
     if (!stillThere) shopFilter = "";
-    box.innerHTML =
-      '<option value="">全部店铺</option>' +
-      names
-        .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
-        .join("");
-    box.value = shopFilter;
+    paintShopInput();
+    renderShopOptions("");
+  }
+
+  function paintShopInput() {
+    const input = el("plan-shop-input");
+    if (!input) return;
+    const hit = shopList.find((item) => item.id === shopFilter);
+    input.value = hit ? hit.name : "";
+    input.placeholder = "全部店铺，可输入搜索";
+  }
+
+  function renderShopOptions(keyword) {
+    const box = el("plan-shop-options");
+    if (!box) return;
+    const text = String(keyword || "").trim().toLowerCase();
+    const rows = shopList.filter((item) => !text || item.name.toLowerCase().includes(text));
+    const items = ['<button type="button" class="shop-option" data-shop-id="">全部店铺</button>'];
+    if (!rows.length && text) {
+      items.push('<div class="shop-option-empty">没有匹配的店铺</div>');
+    }
+    rows.forEach((item) => {
+      items.push(
+        `<button type="button" class="shop-option${item.id === shopFilter ? " active" : ""}" data-shop-id="${item.id}">${esc(item.name)}</button>`
+      );
+    });
+    box.innerHTML = items.join("");
+    box.scrollTop = 0;
+  }
+
+  function openShopOptions() {
+    el("plan-shop-options").classList.remove("hidden");
+  }
+
+  function closeShopOptions() {
+    el("plan-shop-options").classList.add("hidden");
   }
 
   function renderPeople() {
@@ -838,9 +868,30 @@
     statusFilter = el("plan-status").value;
     if (plansAll.length) applyVisible();
   });
-  el("plan-shop").addEventListener("change", () => {
-    shopFilter = el("plan-shop").value;
+  el("plan-shop-input").addEventListener("focus", () => {
+    renderShopOptions(el("plan-shop-input").value);
+    openShopOptions();
+  });
+  el("plan-shop-input").addEventListener("input", () => {
+    renderShopOptions(el("plan-shop-input").value);
+    openShopOptions();
+  });
+  el("plan-shop-input").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      paintShopInput();
+      closeShopOptions();
+    }
+  });
+  el("plan-shop-options").addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-shop-id]");
+    if (!btn) return;
+    shopFilter = btn.getAttribute("data-shop-id") || "";
+    paintShopInput();
+    closeShopOptions();
     if (plansAll.length) applyVisible();
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest("#plan-shop-search")) closeShopOptions();
   });
   el("plan-range").addEventListener("change", () => {
     syncPlanDates();
