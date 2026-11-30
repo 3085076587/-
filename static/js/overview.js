@@ -1012,6 +1012,7 @@
     if (isAdmin) el("person-field").classList.remove("hidden");
     if (isAdmin) el("person-field").classList.remove("hidden");
     initTrendPicks();
+    initCharts();
     await load(false);
   })().catch((err) => toast(err.message, "error"));
 })();
