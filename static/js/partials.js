@@ -106,12 +106,48 @@
       .replace(/</g, "&lt;")
       .replace(/"/g, "&quot;");
   }
+  // 账号选择在数据总览和计划页之间共享：存到 localStorage，两个页面都读它。
+  const ACCOUNT_PICK_KEY = "ad_helper_account_pick";
+
+  function saveAccountPick(id) {
+    try {
+      localStorage.setItem(ACCOUNT_PICK_KEY, String(id));
+    } catch (_) {}
+  }
+
+  function readAccountPick() {
+    try {
+      const raw = localStorage.getItem(ACCOUNT_PICK_KEY);
+      return raw == null ? null : String(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function onAccountChange() {
     const node = document.getElementById("topbar-account");
     if (!node) return;
     const id = node.value;
-    if (location.pathname === "/overview") {
+    const path = location.pathname;
+    const withAll = path === "/overview" || path === "/plans";
+    if (withAll) saveAccountPick(id);
+    if (path === "/overview") {
       document.dispatchEvent(new CustomEvent("overview-account-change"));
+      return;
+    }
+    if (path === "/plans") {
+      if (!id) {
+        document.dispatchEvent(new CustomEvent("plans-account-change"));
+        return;
+      }
+      try {
+        await fetch("/api/oauth/select", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agent_id: Number(id) }),
+        });
+      } catch (_) {}
+      location.reload();
       return;
     }
     if (!id) return;
@@ -136,10 +172,14 @@
         node.innerHTML = "";
         return;
       }
-      const onOverview = location.pathname === "/overview";
+      const path = location.pathname;
+      const withAll = path === "/overview" || path === "/plans";
       const current = accounts.find((item) => item.selected) || accounts[0];
+      const pick = readAccountPick();
+      const pickValid =
+        pick != null && (pick === "" || accounts.some((item) => String(item.agent_id) === String(pick)));
       node.innerHTML =
-        (onOverview ? '<option value="">全部账号</option>' : "") +
+        (withAll ? '<option value="">全部账号</option>' : "") +
         accounts
           .map((item) => {
             const id = accountLabel(item.agent_id);
@@ -147,9 +187,19 @@
             return `<option value="${id}">${name}</option>`;
           })
           .join("");
-      node.value = onOverview ? "" : String((current && current.agent_id) || "");
+      const defaultId = withAll
+        ? ""
+        : String((current && current.agent_id) || "");
+      node.value = withAll && pickValid ? String(pick) : defaultId;
       node.classList.remove("hidden");
-      node.title = onOverview ? "全部账号显示两个授权账号的数据" : "当前授权账号";
+      node.title = withAll ? "全部账号显示两个授权账号的数据" : "当前授权账号";
+      // 从别的页面带过来的选择和本页默认不一致时，让本页按选中的账号重新取数。
+      const differs = withAll && pickValid && String(pick) !== String(defaultId);
+      if (differs) {
+        document.dispatchEvent(
+          new CustomEvent(path === "/overview" ? "overview-account-change" : "plans-account-change")
+        );
+      }
     } catch (_) {
       node.classList.add("hidden");
     }

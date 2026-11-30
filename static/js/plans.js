@@ -14,6 +14,7 @@
   let listMeta = null;
   let sortKey = "stat_cost";
   let sortAsc = false;
+  let isAdmin = false;
   const pickedIds = new Set();
   let opAdId = "";
 
@@ -563,6 +564,15 @@
     return parsePlanBody(await resp.text());
   }
 
+  // 管理员按右上角授权账号取数：空 = 全部账号合并，否则取对应账号。
+  function agentParams(qs) {
+    if (!isAdmin) return qs;
+    const picked = el("topbar-account") && el("topbar-account").value;
+    if (picked) qs.set("agent_id", picked);
+    else qs.set("all_agents", "1");
+    return qs;
+  }
+
   async function loadPlans(refresh) {
     const { start, end, custom } = rangeDates();
     if (custom && (!start || !end)) {
@@ -575,11 +585,11 @@
     }
     el("plan-hint").textContent = "正在读取各账户的计划…";
     el("plan-tbody").innerHTML = '<tr><td colspan="17" class="empty">正在读取各账户的计划…</td></tr>';
-    const qs = new URLSearchParams({
+    const qs = agentParams(new URLSearchParams({
       start_date: start,
       end_date: end,
       refresh: refresh ? "1" : "0",
-    });
+    }));
     try {
       const [data] = await Promise.all([
         apiPlans(`/api/plan/uni/board?${qs.toString()}`),
@@ -1320,6 +1330,12 @@
     syncPlanDates();
     focusAdvertiser = queryParam("advertiser_id") || "";
     await refreshTokenPill();
+    try {
+      const me = await api("/api/auth/me");
+      isAdmin = me && me.username === "admin";
+    } catch (_) {
+      isAdmin = false;
+    }
     await loadAdvertisers();
     if (focusAdvertiser) {
       const row = advertiserRows.find((item) => String(item.advertiser_id) === String(focusAdvertiser));
@@ -1328,4 +1344,9 @@
     }
     await loadPlans();
   })().catch((err) => toast(err.message, "error"));
+
+  // 右上角账号选择变化（含从数据总览带过来的选择）时重新拉计划。
+  document.addEventListener("plans-account-change", () => {
+    loadPlans().catch((err) => toast(err.message, "error"));
+  });
 })();
