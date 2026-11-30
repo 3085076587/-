@@ -927,6 +927,7 @@
     if (querying) return;
     runQuery(el("btn-query"), false);
   });
+  el("ov-range").addEventListener("change", async () => {
     const key = el("ov-range").value;
     applyRange(key);
     if (key === "custom" || querying) return;
