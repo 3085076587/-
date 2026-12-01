@@ -88,14 +88,25 @@ def owner_label(name: str) -> str | None:
     return person_name(name or "")
 
 
-def keeps_plan_owner(name: str) -> bool:
-    """计划与ROI：只保留配置白名单里的负责人店铺。配置留空则不限制。"""
+def plan_owner_names() -> list[str] | None:
+    """配置里的负责人白名单；未配置返回 None 表示不限制。"""
     from app.core.config import get_settings
 
     owners = get_settings().plan_owners
-    if not owners:
+    return owners or None
+
+
+def keeps_person(name: str | None) -> bool:
+    """负责人是否在配置白名单里。配置留空则不限制。"""
+    if not name:
         return True
-    return (owner_label(name) or "") in owners
+    owners = plan_owner_names()
+    return owners is None or name in owners
+
+
+def keeps_plan_owner(shop_name: str) -> bool:
+    """计划与ROI：只保留配置白名单里的负责人店铺。配置留空则不限制。"""
+    return keeps_person(owner_label(shop_name) or "")
 
 
 def scoped_advertiser_ids(db: Session) -> list[int]:

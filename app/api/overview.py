@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.exceptions import AppError
 from app.core.response import ok
-from app.services import overview_service, product_report_service
+from app.services import account_scope, overview_service, product_report_service
 from app.services.account_access import current_username, is_admin, visible_advertiser_ids
 from app.services.dashboard_cache import get_progress
 
@@ -51,6 +51,11 @@ async def overview_summary(
         )
     else:
         data = await overview_service.build_overview(db, start, end, people, force=refresh)
+    # 负责人白名单：缓存里可能有旧数据，返回前再过滤一次，确保总览只显示配置内的人
+    keep = account_scope.plan_owner_names()
+    if keep is not None:
+        rows = data.get("people") or []
+        data["people"] = [row for row in rows if account_scope.keeps_person(row.get("name"))]
     return ok(data)
 
 

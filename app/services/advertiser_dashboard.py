@@ -56,6 +56,8 @@ def list_people(db: Session) -> list[str]:
         name = account_scope.owner_label(raw or "")
         if not name or name in seen or name == "admin":
             continue
+        if not account_scope.keeps_person(name):
+            continue
         seen.add(name)
         names.append(name)
     return names
@@ -80,6 +82,8 @@ def people_from_accounts(accounts: list[dict[str, Any]]) -> list[str]:
     for item in accounts:
         name = person_name(str(item.get("advertiser_name") or ""))
         if not name or name in seen or name == "admin":
+            continue
+        if not account_scope.keeps_person(name):
             continue
         seen.add(name)
         names.append(name)

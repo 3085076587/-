@@ -99,7 +99,7 @@ def _person_advertisers(db: Session) -> dict[str, list[int]]:
         if not account_scope.keeps_name(adv_name):
             continue
         name = account_scope.owner_label(adv_name)
-        if not name:
+        if not name or not account_scope.keeps_person(name):
             continue
         people[name].append(int(row.advertiser_id))
     return dict(people)
