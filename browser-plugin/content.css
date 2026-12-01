@@ -492,3 +492,36 @@
   font-size: 12px !important;
   font-weight: 400 !important;
 }
+
+/* 缩小后的面板：只留标题栏，可继续拖动 */
+#qc-fangzhou-panel.qc-minimized {
+    width: auto;
+    min-width: 226px;
+    max-height: none;
+}
+
+#qc-fangzhou-panel.qc-minimized > :not(header) {
+    display: none;
+}
+
+#qc-fangzhou-panel.qc-minimized header {
+    padding: 8px 10px;
+}
+
+#qc-fangzhou-panel.qc-minimized header span {
+    display: flex;
+    gap: 10px;
+}
+
+/* 佣金从计划名称自动提取后直接显示 */
+.qc-roi-line b.qc-commission {
+    color: #1677ff;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.qc-roi-line em.qc-commission-source {
+    color: #86909c;
+    font-size: 12px;
+    font-style: normal;
+}

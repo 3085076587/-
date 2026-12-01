@@ -7,11 +7,13 @@
   const POS_KEY = "qc_panel_pos_v1";
   const SHOW_KEY = "qc_show_metrics_v1";
   const PRODUCT_KEY = "qc_plan_products_v1";
+  const MIN_KEY = "qc_panel_min_v1";
   const PANEL_ID = "qc-fangzhou-panel";
   let roiMap = {};
   let timer = 0;
   let painting = false;
   let panelOpen = true;
+  let panelMinimized = false;
   let pluginToken = "";
   let pluginUser = "";
   let refundRates = {};
@@ -39,6 +41,16 @@
     panel.style.right = "auto";
     panel.style.left = `${panelPos.left}px`;
     panel.style.top = `${panelPos.top}px`;
+  }
+
+  function setPanelMinimized(min, panel) {
+    panelMinimized = !!min;
+    if (panel) {
+      panel.classList.toggle("qc-minimized", panelMinimized);
+      const btn = panel.querySelector("#qc-fangzhou-min");
+      if (btn) btn.textContent = panelMinimized ? "展开" : "缩小";
+    }
+    storageSet({ [MIN_KEY]: panelMinimized });
   }
 
   function enableDrag(panel) {
@@ -89,7 +101,7 @@
       watchTable();
       return;
     }
-    chrome.storage.local.get([ROI_KEY, POS_KEY, SHOW_KEY, PLUGIN_TOKEN_KEY, PLUGIN_USER_KEY, PRODUCT_KEY], (data) => {
+    chrome.storage.local.get([ROI_KEY, POS_KEY, SHOW_KEY, PLUGIN_TOKEN_KEY, PLUGIN_USER_KEY, PRODUCT_KEY, MIN_KEY], (data) => {
       if (!storageAlive()) return;
       roiMap = (data && data[ROI_KEY]) || {};
       pluginToken = (data && data[PLUGIN_TOKEN_KEY]) || "";
@@ -105,7 +117,10 @@
       if (shown && typeof shown === "object") {
         showMetrics = { gmv: !!shown.gmv, margin: !!shown.margin, roi: !!shown.roi };
       }
-      placePanel(document.getElementById(PANEL_ID));
+      panelMinimized = !!(data && data[MIN_KEY]);
+      const existingPanel = document.getElementById(PANEL_ID);
+      if (existingPanel) setPanelMinimized(panelMinimized, existingPanel);
+      placePanel(existingPanel);
       watchTable();
     });
   }
@@ -323,11 +338,26 @@
     return commissionFromName(text);
   }
 
-  function filledLine(plan) {
+  // 佣金优先用以前手填的（兼容老数据），否则从计划名称自动提取。
+  function commissionDisplay(plan) {
     const saved = (plan && plan.saved) || {};
+    const raw = String(saved.commission || "").replace("%", "").trim();
+    if (raw !== "") {
+      const num = Number(raw);
+      if (Number.isFinite(num) && num > 0) {
+        const pct = num > 1 ? num / 100 : num;
+        if (pct <= 1) return { text: `${+(pct * 100).toFixed(2)}%`, source: "手填", ratio: pct };
+      }
+    }
+    const ratio = commissionFromName(plan && plan.text);
+    if (ratio == null) return { text: "未提取到", source: "名称里没有佣金", ratio: null };
+    return { text: `${+(ratio * 100).toFixed(2)}%`, source: "名称提取", ratio };
+  }
+
+  function filledLine(plan) {
     const parts = [`退款率 ${refundPercentText(plan)}`];
-    const commission = String(saved.commission || "").replace("%", "").trim();
-    if (commission !== "") parts.push(`佣金 ${commission}%`);
+    const commission = commissionDisplay(plan);
+    if (commission.ratio != null) parts.push(`佣金 ${commission.text}`);
     return parts.join(" · ");
   }
 
@@ -1233,10 +1263,14 @@
     if (!panel) {
       panel = document.createElement("aside");
       panel.id = PANEL_ID;
-      panel.innerHTML = `<header><strong>千川方舟</strong><span><button type="button" id="qc-fangzhou-logout">退出</button><button type="button" id="qc-fangzhou-refresh">刷新</button><button type="button" id="qc-fangzhou-close">关闭</button></span></header><div class="qc-formula">预估利润 = 净成交金额 × (1 − 退款率) × 佣金率 − 整体消耗<br>预计成交GMV = 净成交 × (1 − 退款率)。货品毛利 = 预计成交GMV × 佣金率。预计ROI = 货品毛利 ÷ 整体消耗。<br>整体消耗、净成交金额从表格读取。退款率按商品 ID 向接口要，同一个商品用同一条；接口没有这个商品就按 15%。佣金从计划名称里的「佣金:xx%」提取，没有就在下方填写，填了以填写的为准。</div><div class="qc-show"><label><input type="checkbox" data-show="gmv">预计成交GMV</label><label><input type="checkbox" data-show="margin">货品毛利</label><label><input type="checkbox" data-show="roi">预计ROI</label></div><div id="qc-fangzhou-total"></div><div id="qc-fangzhou-list"></div>`;
+      panel.innerHTML = `<header><strong>千川方舟</strong><span><button type="button" id="qc-fangzhou-min">${panelMinimized ? "展开" : "缩小"}</button><button type="button" id="qc-fangzhou-logout">退出</button><button type="button" id="qc-fangzhou-refresh">刷新</button><button type="button" id="qc-fangzhou-close">关闭</button></span></header><div class="qc-formula">预估利润 = 净成交金额 × (1 − 退款率) × 佣金率 − 整体消耗<br>预计成交GMV = 净成交 × (1 − 退款率)。货品毛利 = 预计成交GMV × 佣金率。预计ROI = 货品毛利 ÷ 整体消耗。<br>整体消耗、净成交金额从表格读取。退款率按商品 ID 向接口要，同一个商品用同一条；接口没有这个商品就按 15%。佣金从计划名称里的「佣金:xx%」自动提取，显示在每张计划卡片上，不用手填。</div><div class="qc-show"><label><input type="checkbox" data-show="gmv">预计成交GMV</label><label><input type="checkbox" data-show="margin">货品毛利</label><label><input type="checkbox" data-show="roi">预计ROI</label></div><div id="qc-fangzhou-total"></div><div id="qc-fangzhou-list"></div>`;
+      panel.classList.toggle("qc-minimized", panelMinimized);
       document.documentElement.appendChild(panel);
       placePanel(panel);
       enableDrag(panel);
+      panel.querySelector("#qc-fangzhou-min").addEventListener("click", () => {
+        setPanelMinimized(!panelMinimized, panel);
+      });
       panel.querySelector("#qc-fangzhou-close").addEventListener("click", () => {
         panelOpen = false;
         panel.remove();
@@ -1332,9 +1366,9 @@
     }
     const html = plans.map((plan, index) => {
       const view = views[index];
-      const commission = String(plan.saved.commission || "").replace(/"/g, "&quot;");
+      const commission = commissionDisplay(plan);
       const filled = filledLine(plan);
-      return `<div class="qc-plan-card"><b>${plan.title}</b><div class="qc-sub">ID ${plan.id}</div>${sourceHtml(plan)}<div class="qc-profit-line">${view.profit == null ? `<strong class="miss">${view.money}</strong><em>${view.sub}</em>` : `<strong class="${view.cls}">${view.money}</strong>`}${filled ? `<em class="qc-filled">${filled}</em>` : ""}</div><div class="qc-roi-line"><span>佣金%</span><input data-plan="${plan.id}" data-field="commission" value="${commission}" inputmode="decimal" placeholder="可从名称取"></div></div>`;
+      return `<div class="qc-plan-card"><b>${plan.title}</b><div class="qc-sub">ID ${plan.id}</div>${sourceHtml(plan)}<div class="qc-profit-line">${view.profit == null ? `<strong class="miss">${view.money}</strong><em>${view.sub}</em>` : `<strong class="${view.cls}">${view.money}</strong>`}${filled ? `<em class="qc-filled">${filled}</em>` : ""}</div><div class="qc-roi-line"><span>佣金</span><b class="qc-commission">${commission.text}</b><em class="qc-commission-source">${commission.source}</em></div></div>`;
     }).join("");
     if (list.innerHTML !== html) list.innerHTML = html;
   }
