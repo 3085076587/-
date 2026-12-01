@@ -26,7 +26,6 @@ from app.services.advertiser_dashboard import (
     fetch_roi2_total,
     load_roi2_accounts,
     person_name,
-    take_roi2_total,
     weighted_pay_roi,
     weighted_refund_rate,
     weighted_settle_roi,
@@ -165,12 +164,8 @@ def save_overview_day(db: Session, day: str, accounts: list[dict[str, Any]]) -> 
     if not agent:
         logger.warning("没有当前授权账号，跳过总览日汇总 %s", day)
         return 0
-    official = take_roi2_total(day, day) or {}
-    official_rate = official.get("refund_rate_1h")
     for person, metrics in rows.items():
         rate = metrics.get("refund_rate_1h")
-        if person == ALL_PERSON and official_rate is not None:
-            rate = official_rate
         stmt = mysql_insert(QianchuanOverviewDaily).values(
             agent_id=int(agent),
             stat_date=stat_date,

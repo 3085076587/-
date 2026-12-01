@@ -36,10 +36,8 @@ from app.services import (
 from app.services import account_scope
 from app.services.advertiser_dashboard import (
     _has_parentheses,
-    fetch_roi2_total,
     load_roi2_accounts,
     person_name,
-    take_roi2_total,
 )
 from app.services.dashboard_cache import get_progress, set_progress
 
@@ -1045,51 +1043,6 @@ async def align_with_advertiser_page(
     }
 
 
-_SITE_MONEY_KEYS = (
-    "stat_cost",
-    "pay_amount",
-    "pay_roi",
-    "settle_amount",
-    "settle_roi",
-    "refund_rate_1h",
-)
-
-
-async def official_site_metrics(start: str, end: str) -> dict[str, Any] | None:
-    """原站数据概览那一排合计。全部账户时用这个，不再只用带英文括号的店相加。"""
-    found = take_roi2_total(start, end) or {}
-    if not (found.get("stat_cost") or found.get("pay_amount")):
-        try:
-            found = await fetch_roi2_total(start, end)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("原站合计没拿到：%s", exc)
-            return None
-    if not (found.get("stat_cost") or found.get("pay_amount")):
-        return None
-    return found
-
-
-def apply_official_site_money(result: dict[str, Any], official: dict[str, Any]) -> None:
-    """卡片上的消耗、支付、净成交、ROI、退款率改成原站合计。预估利润不动。"""
-    board = dict(result.get("workbench") or {})
-    for key in _SITE_MONEY_KEYS:
-        if official.get(key) is not None:
-            board[key] = official[key]
-    profit = float((result.get("kpis") or {}).get("total_profit") or 0)
-    result["workbench"] = overview_daily_service.with_profit_rate(board, profit)
-    result["kpis"]["total_cost"] = board.get("stat_cost")
-    if result.get("start_date") != result.get("end_date"):
-        return
-    for point in result.get("daily_trend") or []:
-        if point.get("date") != result.get("start_date"):
-            continue
-        point["cost"] = board.get("stat_cost")
-        point["pay_amount"] = board.get("pay_amount")
-        point["settle_amount"] = board.get("settle_amount")
-        pay = float(point.get("pay_amount") or 0)
-        point["profit_rate"] = round(profit / pay, 6) if pay > 0 else None
-
-
 def plan_line_profit(plan: dict[str, Any]) -> float | None:
     """净成交 × (1 − 实际退款率) × 佣金 − 消耗。没有佣金或没有净成交则不计入。"""
     pct = product_report_service.commission_from_saved_or_name(
@@ -1242,7 +1195,6 @@ def assemble_today_snapshot(
     workbench_accounts: list[dict[str, Any]],
     plans_by_adv: dict[int, list[dict[str, Any]]],
     products_by_adv: dict[int, list[dict[str, Any]]] | None = None,
-    official_total: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """用已经拉好的工作台账户和千川页面计划拼今天的总览。不再打接口。
 
@@ -1257,13 +1209,6 @@ def assemble_today_snapshot(
     users = user_commissions_by_advertiser(db, adv_for_meta)
     meta = product_report_service.load_product_meta(db, adv_for_meta)
     board = overview_daily_service.rollup_people(workbench_accounts)
-    official_rate = (official_total or {}).get("refund_rate_1h")
-    if official_rate is None:
-        peeked = take_roi2_total(today, today)
-        official_rate = None if peeked is None else peeked.get("refund_rate_1h")
-    all_row = board.get(overview_daily_service.ALL_PERSON)
-    if official_rate is not None and isinstance(all_row, dict):
-        all_row["refund_rate_1h"] = official_rate
     targets = sorted({key for key in board if key} | set(db_people))
     people_out: dict[str, Any] = {}
     accounts_out: dict[str, Any] = {}
@@ -1792,8 +1737,6 @@ async def build_overview(
         aligned = None
     if aligned:
         board = dict(aligned["metrics"])
-        if not force and metrics.get("refund_rate_1h") is not None:
-            board["refund_rate_1h"] = metrics["refund_rate_1h"]
         result["people"] = aligned["people"]
         result["kpis"]["total_profit"] = aligned["profit"]
         result["kpis"]["total_cost"] = board["stat_cost"]
@@ -1820,10 +1763,6 @@ async def build_overview(
                     point["profit"] = today_aligned["profit"]
                     pay = float(point["pay_amount"] or 0)
                     point["profit_rate"] = round(today_aligned["profit"] / pay, 6) if pay > 0 else None
-    if person is None and allowed_ids is None and start == end == today:
-        official = await official_site_metrics(result["start_date"], result["end_date"])
-        if official:
-            apply_official_site_money(result, official)
     _refresh_real_rates(result)
     result.pop("_real_profit_by_day", None)
     return result

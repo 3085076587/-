@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.log_setup import get_task_logger
 from app.clients import qianchuan_page
 from app.services import account_scope, advertiser_service, dashboard_cache, overview_service, product_refund, today_plan_cache, uni_plan_service, workbench_session
-from app.services.advertiser_dashboard import dashboard_from_accounts, list_people, load_roi2_accounts, take_roi2_total
+from app.services.advertiser_dashboard import dashboard_from_accounts, list_people, load_roi2_accounts
 from app.services.sync_retry import async_retry
 
 logger = get_task_logger()
@@ -50,7 +50,6 @@ async def _refresh_today(db: Session) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         logger.exception("今天刷新：工作台没拉到，继续用上一份缓存：%s", exc)
         return {"published": False, "reason": "workbench"}
-    official_total = take_roi2_total(today, today)
     try:
         cookie = workbench_session.require_session(db).cookie or ""
     except Exception as exc:  # noqa: BLE001
@@ -63,9 +62,7 @@ async def _refresh_today(db: Session) -> dict[str, Any]:
     for adv_id, plans in plans_by.items():
         uni_plan_service.apply_local_commission(db, adv_id, plans)
         product_refund.attach_refund_rates(db, adv_id, plans)
-    snapshot = overview_service.assemble_today_snapshot(
-        db, today, workbench, plans_by, official_total=official_total
-    )
+    snapshot = overview_service.assemble_today_snapshot(db, today, workbench, plans_by)
     await overview_service.publish_today_snapshot(snapshot)
     await _refresh_dashboard_today_cache(db, workbench, today)
     for adv_id, plans in plans_by.items():
