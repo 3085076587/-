@@ -23,9 +23,6 @@ class AccountScope:
 # 澄迈金江栩宁靓商贸店。这家是消耗和总余额同时为 0 才不入库，不按英文括号取舍。
 CHENGMAI_AGENT_ID = 1874198362144009
 
-# 计划与ROI页只抓这几个负责人名下的店铺，其他人和未识别店铺都不抓。
-PLAN_OWNER_WHITELIST = frozenset({"陈志永", "张晨乐", "陈林晟"})
-
 _current: ContextVar[AccountScope | None] = ContextVar("account_scope", default=None)
 
 
@@ -92,8 +89,13 @@ def owner_label(name: str) -> str | None:
 
 
 def keeps_plan_owner(name: str) -> bool:
-    """计划与ROI：只保留白名单负责人的店铺，其他人和未识别店铺都不抓。"""
-    return (owner_label(name) or "") in PLAN_OWNER_WHITELIST
+    """计划与ROI：只保留配置白名单里的负责人店铺。配置留空则不限制。"""
+    from app.core.config import get_settings
+
+    owners = get_settings().plan_owners
+    if not owners:
+        return True
+    return (owner_label(name) or "") in owners
 
 
 def scoped_advertiser_ids(db: Session) -> list[int]:

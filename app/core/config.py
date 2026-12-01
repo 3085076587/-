@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     # 今天 15 分钟刷新：并发为 1 时，每个账户之间的间隔（秒）
     TODAY_ACCOUNT_PAUSE_SECONDS: float = 0.8
 
+    # 计划与ROI页只抓这些负责人名下的店铺（从店铺名括号里提取）。
+    # 逗号分隔，留空表示不限制。人员变动时只改这里，重启服务生效。
+    PLAN_OWNERS: str = "陈志永,张晨乐,陈林晟"
+
     # 开放平台报表类接口（data/get 等）两次请求最小间隔（秒）。官方未公开精确 QPS，现场以 40100 为准调慢。
     OCEAN_REPORT_GAP_SECONDS: float = 0.65
 
@@ -67,6 +71,11 @@ class Settings(BaseSettings):
     # 登录账号在 sys_user 表，密码只存哈希。这里只保留会话签名密钥。
     SESSION_SECRET: str = "change-me-ad-helper-session-secret"
     SESSION_MAX_AGE_SECONDS: int = 60 * 60 * 24 * 7
+
+    @property
+    def plan_owners(self) -> list[str]:
+        """计划与ROI的负责人白名单；空字符串表示不限制。"""
+        return [name.strip() for name in self.PLAN_OWNERS.split(",") if name.strip()]
 
     @property
     def ocean_ready(self) -> bool:

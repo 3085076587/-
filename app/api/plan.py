@@ -28,6 +28,11 @@ logger = logging.getLogger("uvicorn.error")
 router = APIRouter(tags=["Plan"])
 
 
+@router.get("/plan/owners", summary="计划与ROI的负责人白名单（来自 .env 配置）")
+def plan_owners_config():
+    return ok(get_settings().plan_owners)
+
+
 @router.get("/plan/sync", summary="同步单个子账户下的计划")
 async def sync_plans(
     request: Request,
