@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.log_setup import get_task_logger
 from app.clients import qianchuan_page
-from app.services import account_scope, advertiser_service, overview_service, product_refund, today_plan_cache, uni_plan_service, workbench_session
-from app.services.advertiser_dashboard import load_roi2_accounts, take_roi2_total
+from app.services import account_scope, advertiser_service, dashboard_cache, overview_service, product_refund, today_plan_cache, uni_plan_service, workbench_session
+from app.services.advertiser_dashboard import dashboard_from_accounts, list_people, load_roi2_accounts, take_roi2_total
 from app.services.sync_retry import async_retry
 
 logger = get_task_logger()
@@ -67,6 +67,7 @@ async def _refresh_today(db: Session) -> dict[str, Any]:
         db, today, workbench, plans_by, official_total=official_total
     )
     await overview_service.publish_today_snapshot(snapshot)
+    await _refresh_dashboard_today_cache(db, workbench, today)
     for adv_id, plans in plans_by.items():
         await today_plan_cache.put_account(
             today,
@@ -77,6 +78,34 @@ async def _refresh_today(db: Session) -> dict[str, Any]:
         )
     logger.info("今天刷新已整份替换：账户 %s", len(adv_ids))
     return {"published": True, "advertisers": len(adv_ids)}
+
+
+async def _refresh_dashboard_today_cache(
+    db: Session,
+    accounts: list[dict[str, Any]],
+    today: str,
+) -> None:
+    """用本轮已拉到的今天账户数据同步刷新仪表盘预设缓存。
+
+    总览页 KPI 最终经 align_with_advertiser_page 读这份缓存（force=False 时
+    直接返回缓存，TTL 36 小时）。以前 15 分钟任务只发布「今天快照」，不刷
+    这份缓存，导致 F5 重新请求也拿到旧值。这里复用同一份 workbench 数据按
+    负责人写回，不额外打千川接口；失败只记日志，不影响快照发布。
+    """
+    try:
+        names = list_people(db)
+        if not names:
+            return
+        kept = set(account_scope.scoped_advertiser_ids(db)) if account_scope.is_chengmai() else None
+        written = 0
+        for person in names:
+            data = dashboard_from_accounts(accounts, today, today, person, kept)
+            data["from_cache"] = False
+            await dashboard_cache.save_cached("today", person, data)
+            written += 1
+        logger.info("今天仪表盘预设缓存已同步刷新：%s 位负责人", written)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("今天仪表盘预设缓存刷新失败（不影响总览快照）：%s", exc)
 
 
 async def _load_plans_concurrent(
