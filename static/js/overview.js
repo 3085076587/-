@@ -727,11 +727,6 @@
       hBarOption(summary.product_sales_top, COLORS.productSales, "", "productSales"),
       true
     );
-    const parts = [`${summary.start_date} ~ ${summary.end_date}`, summary.from_cache ? "来自缓存" : "实时拉取"];
-    if (summary.cached_at) parts.push(`缓存时间 ${summary.cached_at}`);
-    if (summary.errors && summary.errors.length) parts.push(`有 ${summary.errors.length} 个运营拉取失败`);
-    if (summary.note) parts.push(summary.note);
-    el("ov-meta").textContent = parts.join(" · ");
   }
 
   function fillPersonOptions() {
