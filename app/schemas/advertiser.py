@@ -6,3 +6,4 @@ class AdvertiserSyncOut(BaseModel):
     total: int = Field(..., description="接口返回的子账户总数")
     created: int
     updated: int
+    renamed: int = 0

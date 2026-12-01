@@ -191,6 +191,7 @@ async def sync_all_advertisers(db: Session, only_person: str | None = None) -> A
 
     created = 0
     updated = 0
+    renamed = 0
     now = datetime.now().replace(microsecond=0)
     kept_ids: set[int] = set()
     idle_skip: set[int] = set()
@@ -237,8 +238,10 @@ async def sync_all_advertisers(db: Session, only_person: str | None = None) -> A
             created += 1
         else:
             existing.agent_id = agent_id
-            if item.get("advertiser_name"):
-                existing.advertiser_name = item["advertiser_name"]
+            new_name = item.get("advertiser_name") or ""
+            if new_name and new_name != (existing.advertiser_name or ""):
+                existing.advertiser_name = new_name
+                renamed += 1
             existing.status = item.get("status") or existing.status or "ACTIVE"
             existing.sync_time = now
             updated += 1
@@ -263,7 +266,41 @@ async def sync_all_advertisers(db: Session, only_person: str | None = None) -> A
         total=len(kept_ids),
         created=created,
         updated=updated,
+        renamed=renamed,
     )
+
+
+async def sync_every_authorized_account(db: Session, only_person: str | None = None) -> dict[str, Any]:
+    """每个授权账号都走同一套店铺同步，把原站现在的店名写回数据库。"""
+    rows = [row for row in token_store.list_token_rows(db) if row.agent_id]
+    if not rows:
+        raise AppError("尚未绑定授权账号", code=40412)
+    created = updated = renamed = 0
+    accounts: list[dict[str, Any]] = []
+    for row in rows:
+        label = str(row.agent_name or row.agent_id)
+        try:
+            with account_scope.activated(row):
+                result = await sync_all_advertisers(db, only_person=only_person)
+        except AppError as exc:
+            accounts.append({"agent_id": int(row.agent_id), "name": label, "error": exc.msg})
+            continue
+        created += result.created
+        updated += result.updated
+        renamed += result.renamed
+        accounts.append(
+            {
+                "agent_id": result.agent_id,
+                "name": label,
+                "total": result.total,
+                "created": result.created,
+                "updated": result.updated,
+                "renamed": result.renamed,
+            }
+        )
+    if accounts and all(item.get("error") for item in accounts):
+        raise AppError(str(accounts[0]["error"]))
+    return {"created": created, "updated": updated, "renamed": renamed, "accounts": accounts}
 
 
 def ensure_seen_advertisers(db: Session, accounts: list[dict]) -> int:

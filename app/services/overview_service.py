@@ -1820,13 +1820,7 @@ async def build_overview(
                     point["profit"] = today_aligned["profit"]
                     pay = float(point["pay_amount"] or 0)
                     point["profit_rate"] = round(today_aligned["profit"] / pay, 6) if pay > 0 else None
-    today_ready = bool(
-        include_today
-        and start == end == today
-        and today_part
-        and (today_part.get("stat_cost") or today_part.get("pay_amount"))
-    )
-    if person is None and allowed_ids is None and not today_ready and start == end == today:
+    if person is None and allowed_ids is None and start == end == today:
         official = await official_site_metrics(result["start_date"], result["end_date"])
         if official:
             apply_official_site_money(result, official)

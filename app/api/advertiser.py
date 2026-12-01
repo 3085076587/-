@@ -83,12 +83,12 @@ async def _attach_profits(db: Session, data: dict) -> dict:
     return data
 
 
-@router.get("/advertiser/sync-all", summary="同步代理商下全部千川子账户")
+@router.get("/advertiser/sync-all", summary="同步每一个授权账号下的全部千川子账户")
 async def sync_all_advertisers(request: Request, db: Session = Depends(get_db)):
     username = current_username(request)
     only_person = None if is_admin(username) else username
-    data = await advertiser_service.sync_all_advertisers(db, only_person=only_person)
-    return ok(data.model_dump())
+    data = await advertiser_service.sync_every_authorized_account(db, only_person=only_person)
+    return ok(data)
 
 
 @router.get(

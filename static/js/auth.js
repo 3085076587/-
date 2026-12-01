@@ -38,7 +38,11 @@
     setBusy(btn, true);
     try {
       const data = await api("/api/advertiser/sync-all");
-      toast(`同步完成：新增 ${data.created}，更新 ${data.updated}`);
+      const parts = (data.accounts || []).map((item) => {
+        if (item.error) return `${item.name}失败：${item.error}`;
+        return `${item.name}改了 ${item.renamed || 0} 个店名`;
+      });
+      toast(parts.join("；") || `同步完成：新增 ${data.created || 0}，更新 ${data.updated || 0}`);
       await loadPage();
     } catch (err) {
       toast(err.message, "error");
