@@ -5,6 +5,9 @@
   let refundRateMap = null;
   const commissionTimers = {};
   const refundTimers = {};
+  // 计划与ROI只看这3个负责人，其他人的店铺不抓、不显示
+  const PLAN_OWNERS = ["陈志永", "张晨乐", "陈林晟"];
+
   let plansAll = [];
   let plansCache = [];
   let advertiserRows = [];
@@ -457,7 +460,8 @@
   }
 
   async function loadAdvertisers() {
-    advertiserRows = await api("/api/advertiser/list");
+    const rows = await api("/api/advertiser/list");
+    advertiserRows = rows.filter((row) => PLAN_OWNERS.includes(ownerOf(row)));
     fillCreateAccounts();
     renderPeople();
   }

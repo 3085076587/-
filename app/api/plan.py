@@ -124,6 +124,8 @@ def _visible_shops(db: Session, username: str) -> list[dict]:
         name = row.advertiser_name or ""
         if not account_scope.keeps_name(name):
             continue
+        if not account_scope.keeps_plan_owner(name):
+            continue
         adv_id = int(row.advertiser_id)
         if allowed is not None and adv_id not in allowed:
             continue
@@ -241,6 +243,8 @@ async def _plan_board_current(
     allowed = visible_advertiser_ids(db, current_username(request))
     for adv_id, name in (await dashboard_cache.today_workbench_shops()).items():
         if adv_id in known or not account_scope.keeps_name(name):
+            continue
+        if not account_scope.keeps_plan_owner(name):
             continue
         if allowed is not None and adv_id not in allowed:
             continue
