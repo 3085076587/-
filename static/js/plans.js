@@ -305,22 +305,8 @@
   }
 
   function paintHint() {
-    if (!listMeta || !el("plan-hint")) return;
-    const profits = plansCache.map(planProfit).filter((n) => n != null);
-    const realProfits = plansCache.map(planRealProfit).filter((n) => n != null);
-    const profitText = profits.length
-      ? `预估利润合计 ${fmtMoney(profits.reduce((sum, n) => sum + n, 0))}`
-      : "预估利润合计 -";
-    const realText = realProfits.length
-      ? `利润合计 ${fmtMoney(realProfits.reduce((sum, n) => sum + n, 0))}`
-      : "利润合计 -";
+    if (!listMeta) return;
     paintSummary();
-    const scope = listMeta.note ? ` · ${listMeta.note}` : "";
-    const loaded = listMeta.loaded == null ? listMeta.total : listMeta.loaded;
-    const countText = loaded === listMeta.total
-      ? `已加载 ${loaded} 条`
-      : `已加载 ${loaded} 条，当前 ${listMeta.total} 条`;
-    el("plan-hint").textContent = `预估利润固定按 15% 退款率。利润和实际退款率用商品退款率接口，缓存 5 小时，没有这个商品的退款率时利润不计算。${countText} · ${listMeta.start} ~ ${listMeta.end} · ${profitText} · ${realText}${scope}`;
   }
 
   function setSum(id, text, value) {
@@ -647,7 +633,6 @@
       toast("开始日期不能晚于结束日期", "warn");
       return;
     }
-    el("plan-hint").textContent = "正在读取各账户的计划…";
     el("plan-tbody").innerHTML = '<tr><td colspan="17" class="empty">正在读取各账户的计划…</td></tr>';
     const qs = agentParams(new URLSearchParams({
       start_date: start,
@@ -673,7 +658,6 @@
       showCommissionNotice();
     } catch (err) {
       el("plan-tbody").innerHTML = `<tr><td colspan="17" class="empty">${esc(err.message || "拉取失败")}</td></tr>`;
-      el("plan-hint").textContent = err.message || "拉取失败";
       throw err;
     }
   }
