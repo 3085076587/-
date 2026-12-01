@@ -1724,6 +1724,8 @@ th.sortable:hover,
     overflow-y: auto;
     overscroll-behavior: contain;
     background: #fafbfc;
+    contain: layout paint;
+    -webkit-overflow-scrolling: touch;
 }
 
 .commission-row {

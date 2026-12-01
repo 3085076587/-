@@ -120,9 +120,15 @@
     return COMMISSION_NAME_RE.test(String(name || ""));
   }
 
+  // 只提醒「投放中」且「名称没写佣金、也没手动填过佣金」的计划：
+  // 没在跑的计划不用管；已经手填了佣金的，利润能算出来，也不打扰。
   function missingCommissionPlans() {
-    return plansAll.filter((row) => !nameHasCommission(row.ad_name));
+    return plansAll.filter(
+      (row) => row.enabled && !nameHasCommission(row.ad_name) && commissionPct(row) == null
+    );
   }
+
+  let lastNoticeKey = "";
 
   function showCommissionNotice() {
     const modal = el("commission-modal");
@@ -133,15 +139,21 @@
       modal.classList.add("hidden");
       return;
     }
-    el("commission-modal-title").textContent = `有 ${missing.length} 个计划名称里没写佣金`;
-    list.scrollTop = 0;
-    list.innerHTML = missing
-      .map((item) => {
-        const img = item.product_image
-          ? `<img class="plan-thumb" src="${item.product_image}" alt="">`
-          : `<div class="commission-thumb-empty">无图</div>`;
-        const shop = esc(item.advertiser_name || "");
-        return `<div class="commission-row">
+    el("commission-modal-title").textContent = `有 ${missing.length} 个投放中的计划没填佣金`;
+    const countNode = el("commission-modal-count");
+    if (countNode) countNode.textContent = `共 ${missing.length} 条`;
+    // 计划没变就不重建列表（尤其避免重新加载几十张商品图），关闭/打开都更顺。
+    const key = missing.map((x) => `${x.ad_id}|${x.product_image || ""}`).join(",");
+    if (key !== lastNoticeKey) {
+      lastNoticeKey = key;
+      list.scrollTop = 0;
+      list.innerHTML = missing
+        .map((item) => {
+          const img = item.product_image
+            ? `<img class="plan-thumb" src="${esc(item.product_image)}" alt="" loading="lazy" decoding="async">`
+            : `<div class="commission-thumb-empty">无图</div>`;
+          const shop = esc(item.advertiser_name || "");
+          return `<div class="commission-row">
         ${img}
         <div class="commission-text">
           <span class="commission-name">${esc(item.ad_name || "-")}</span>
@@ -151,15 +163,16 @@
           </span>
         </div>
       </div>`;
-      })
-      .join("");
-    const countNode = el("commission-modal-count");
-    if (countNode) countNode.textContent = `共 ${missing.length} 条`;
+        })
+        .join("");
+    }
     modal.classList.remove("hidden");
   }
 
   function closeCommissionNotice() {
-    el("commission-modal").classList.add("hidden");
+    const modal = el("commission-modal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    modal.classList.add("hidden");
   }
 
   function refundRatio(value) {
