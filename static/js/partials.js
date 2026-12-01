@@ -18,6 +18,14 @@
       icon: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     },
     {
+      key: "logins",
+      href: "/logins",
+      label: "登录记录",
+      id: "nav-logins",
+      hidden: true,
+      icon: '<path d="M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M5 21a7 7 0 0 1 14 0"/>',
+    },
+    {
       key: "team",
       href: "/team",
       label: "团队管理",
@@ -98,6 +106,8 @@
     }
     const team = document.getElementById("nav-team");
     if (team && me && me.username === "admin") team.classList.remove("hidden");
+    const logins = document.getElementById("nav-logins");
+    if (logins && me && me.username === "admin") logins.classList.remove("hidden");
     return me;
   }
   function accountLabel(text) {

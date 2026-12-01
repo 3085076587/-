@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.exceptions import AppError
 from app.core.response import ok
-from app.services import overview_service, plugin_auth, product_refund_api, product_report_service, session_auth, today_plan_cache, uni_plan_service
+from app.services import login_log_service, overview_service, plugin_auth, product_refund_api, product_report_service, session_auth, today_plan_cache, uni_plan_service
 from app.services.account_access import assert_advertiser_access, assert_can_operate, current_username
 from app.services.plan_commission_sync import resolve_plan_commission_pct, user_saved_commissions
 from app.services.plugin_page import parse_uni_html
@@ -32,10 +32,12 @@ class PluginLoginIn(BaseModel):
 
 
 @router.post("/plugin/login", summary="插件登录，只签发改佣金和退款率的凭证")
-def plugin_login(body: PluginLoginIn, db: Session = Depends(get_db)):
+def plugin_login(body: PluginLoginIn, request: Request, db: Session = Depends(get_db)):
     name = body.username.strip()
     if not session_auth.verify_credentials(db, name, body.password):
+        login_log_service.record_login(db, request, name, source="plugin", success=False)
         raise AppError("账号或密码错误", code=40101)
+    login_log_service.record_login(db, request, name, source="plugin", success=True)
     token = session_auth.create_session_token(name, scope=session_auth.PLUGIN_SCOPE)
     return ok({"username": name, "token": token}, msg="登录成功")
 

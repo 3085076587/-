@@ -206,3 +206,9 @@ def page_team():
 def page_reports():
     """投放报表。"""
     return _render_page("reports.html")
+
+
+@app.get("/logins", response_class=HTMLResponse, include_in_schema=False)
+def page_logins():
+    """登录记录。"""
+    return _render_page("logins.html")

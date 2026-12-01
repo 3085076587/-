@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.exceptions import AppError
 from app.core.response import ok
-from app.services import session_auth
+from app.services import login_log_service, session_auth
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -18,11 +18,14 @@ class LoginBody(BaseModel):
 
 
 @router.post("/login", summary="账号密码登录")
-async def login(body: LoginBody, response: Response, db: Session = Depends(get_db)):
-    if not session_auth.verify_credentials(db, body.username, body.password):
+async def login(body: LoginBody, request: Request, response: Response, db: Session = Depends(get_db)):
+    name = body.username.strip()
+    if not session_auth.verify_credentials(db, name, body.password):
+        login_log_service.record_login(db, request, name, source="web", success=False)
         raise AppError("账号或密码错误", code=40101)
-    session_auth.set_session_cookie(response, body.username.strip())
-    return ok({"username": body.username.strip()}, msg="登录成功")
+    login_log_service.record_login(db, request, name, source="web", success=True)
+    session_auth.set_session_cookie(response, name)
+    return ok({"username": name}, msg="登录成功")
 
 
 @router.post("/logout", summary="退出登录")
