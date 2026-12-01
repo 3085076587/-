@@ -1,0 +1,8 @@
+# 巨量千川开放平台 token 兜底续签 + 健康巡检
+# 频率：每 24 小时一次（每天 09:00 整）
+# 说明：app 内置 token_refresh_loop 每 30 分钟检查、提前 2 小时续签，是主力；
+#       本任务是独立兜底，防止 app 进程长时间停止期间 token 断档。
+# 安装：crontab -e 后粘贴下面这一行；或 crontab tools/token_keepalive.cron
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+0 9 * * * cd /www/wwwroot/Ad_Helper && /www/server/pyporject_evn/versions/3.13.18/bin/python tools/token_keepalive.py >> logs/token_keepalive.log 2>&1

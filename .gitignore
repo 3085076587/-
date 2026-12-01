@@ -7,6 +7,7 @@ __pycache__/
 logs/
 tools/*
 !tools/token_keepalive.py
+!tools/token_keepalive.cron
 dump.rdb
 float
 .workbuddy/
