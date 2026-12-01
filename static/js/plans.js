@@ -629,7 +629,6 @@
 
   // 管理员按右上角授权账号取数：空 = 全部账号合并，否则取对应账号。
   function agentParams(qs) {
-    if (!isAdmin) return qs;
     const picked = el("topbar-account") && el("topbar-account").value;
     if (picked) qs.set("agent_id", picked);
     else qs.set("all_agents", "1");

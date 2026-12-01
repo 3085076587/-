@@ -40,7 +40,7 @@ async def overview_summary(
         people = [person] if person else None
     else:
         people = [username]
-    if is_admin(username) and (int(all_agents or 0) == 1 or agent_id):
+    if int(all_agents or 0) == 1 or agent_id:
         data = await overview_service.build_overview_for_accounts(
             db,
             start,

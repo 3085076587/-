@@ -190,7 +190,7 @@ async def plan_board(
     db: Session = Depends(get_db),
 ):
     username = current_username(request)
-    if is_admin(username) and (int(all_agents or 0) == 1 or agent_id):
+    if int(all_agents or 0) == 1 or agent_id:
         targets = overview_service.auth_scopes(db, None if int(all_agents or 0) == 1 else agent_id)
         if targets:
             parts = []

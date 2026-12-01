@@ -192,7 +192,6 @@
   }
 
   function agentParams(qs) {
-    if (!isAdmin) return qs;
     const picked = el("topbar-account") && el("topbar-account").value;
     if (picked) qs.set("agent_id", picked);
     else qs.set("all_agents", "1");
