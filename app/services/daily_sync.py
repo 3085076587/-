@@ -16,11 +16,9 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.log_setup import get_task_logger
 from app.models.advertiser import QianchuanAdvertiser
-from app.models.qianchuan_overview_daily import QianchuanOverviewDaily
-from app.services import account_report_service, account_scope, overview_daily_service, product_report_service, token_store
+from app.services import account_report_service, account_scope, product_report_service, token_store
 from app.services.advertiser_dashboard import load_roi2_accounts
 from app.services.daily_sync_status import mark_finished, mark_running
-from app.services.overview_daily_service import ALL_PERSON
 from app.services.sync_retry import async_retry
 
 logger = get_task_logger()
@@ -53,26 +51,12 @@ def _iter_days(start: str, end: str) -> list[str]:
 
 
 def verify_day_completeness(db: Session, day: str, advertiser_ids: list[int] | None = None) -> dict[str, Any]:
-    """检查某天账户/总览/商品标记是否齐全（不打接口）。"""
+    """检查某天账户/商品标记是否齐全（不打接口）。总览日表已停用，不再参与验收。"""
     adv_ids = advertiser_ids if advertiser_ids is not None else all_advertiser_ids(db)
-    stat = date.fromisoformat(day)
-    overview_filters = [QianchuanOverviewDaily.stat_date == stat]
-    agent = account_scope.agent_id()
-    if agent:
-        overview_filters.append(QianchuanOverviewDaily.agent_id == int(agent))
-    overview_rows = db.scalar(
-        select(func.count()).select_from(QianchuanOverviewDaily).where(*overview_filters)
-    )
-    overview_all = db.scalar(
-        select(func.count())
-        .select_from(QianchuanOverviewDaily)
-        .where(*overview_filters, QianchuanOverviewDaily.person == ALL_PERSON)
-    )
     missing_account = account_report_service.advertisers_missing_account_day(db, day, adv_ids)
     missing_product = product_report_service.advertisers_missing_product_marker(db, day, adv_ids)
     complete = (
         len(missing_account) == 0
-        and int(overview_all or 0) > 0
         and len(missing_product) == 0
     )
     return {
@@ -80,8 +64,6 @@ def verify_day_completeness(db: Session, day: str, advertiser_ids: list[int] | N
         "advertiser_total": len(adv_ids),
         "account_day_missing": missing_account,
         "account_day_missing_count": len(missing_account),
-        "overview_row_count": int(overview_rows or 0),
-        "overview_all_ok": int(overview_all or 0) > 0,
         "product_marker_missing": missing_product,
         "product_marker_missing_count": len(missing_product),
         "complete": complete,
@@ -130,7 +112,6 @@ async def sync_day_all(db: Session, day: str) -> dict[str, Any]:
     result: dict[str, Any] = {
         "day": day,
         "account_rows": 0,
-        "overview_rows": 0,
         "product_ok": 0,
         "product_fail": 0,
         "product_retries": 0,
@@ -154,7 +135,6 @@ async def sync_day_all(db: Session, day: str) -> dict[str, Any]:
             )
         except Exception as exc:  # noqa: BLE001
             result["account_rows"] = -1
-            result["overview_rows"] = -1
             logger.exception("每日同步-工作台失败 %s：%s", day, exc)
             accounts = []
 
@@ -173,11 +153,6 @@ async def sync_day_all(db: Session, day: str) -> dict[str, Any]:
             except Exception as exc:  # noqa: BLE001
                 result["account_rows"] = -1
                 logger.exception("每日同步-账户日表失败 %s：%s", day, exc)
-            try:
-                result["overview_rows"] = overview_daily_service.save_overview_day(db, day, accounts)
-            except Exception as exc:  # noqa: BLE001
-                result["overview_rows"] = -1
-                logger.exception("每日同步-总览汇总失败 %s：%s", day, exc)
 
         adv_ids = (
             [int(item["advertiser_id"]) for item in accounts]
@@ -242,10 +217,9 @@ async def sync_day_all(db: Session, day: str) -> dict[str, Any]:
             verify=verify_day_completeness(db, day, adv_ids),
         )
         logger.info(
-            "每日同步完成 %s：账户 %s 行，总览汇总 %s 行，商品 成功 %s / 仍缺标记 %s / 共 %s，补标记 %s，完整=%s",
+            "每日同步完成 %s：账户 %s 行，商品 成功 %s / 仍缺标记 %s / 共 %s，补标记 %s，完整=%s",
             day,
             result["account_rows"],
-            result["overview_rows"],
             ok,
             len(still_missing),
             len(adv_ids),

@@ -1,7 +1,8 @@
-"""数据总览的工作台日汇总。
+"""数据总览的工作台汇总工具。
 
-今天直接拉工作台账户表，加总方式和子账户页顶部卡片相同。
-昨天及更早读 qianchuan_overview_daily，由每天 03:00 的入库任务写入。
+总览页面各日期的顶部金额一律由账户级数据相加得到：今天走 Redis 缓存、
+昨天及更早直接用 qianchuan_account_daily（账户日表）加权汇总，
+不再读写 qianchuan_overview_daily 日表（该表已停用）。
 """
 
 from __future__ import annotations
@@ -13,12 +14,10 @@ from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session
 
 from app.models.advertiser import QianchuanAdvertiser
 from app.models.qianchuan_account_daily import QianchuanAccountDaily
-from app.models.qianchuan_overview_daily import QianchuanOverviewDaily
 from app.core.redis_client import get_cache_redis
 from app.services import account_scope
 from app.services.advertiser_dashboard import (
@@ -154,81 +153,20 @@ def rollup_people(accounts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {key: _finish(bucket, items_by_person[key]) for key, bucket in buckets.items()}
 
 
-def save_overview_day(db: Session, day: str, accounts: list[dict[str, Any]]) -> int:
-    """把某一天的工作台汇总写入日表。已有行覆盖。返回写入的人数（含全部）。"""
-    stat_date = date.fromisoformat(day)
-    rows = rollup_people(accounts)
-    if not rows:
-        rows = {ALL_PERSON: _finish(_blank(), [])}
-    agent = account_scope.agent_id()
-    if not agent:
-        logger.warning("没有当前授权账号，跳过总览日汇总 %s", day)
-        return 0
-    for person, metrics in rows.items():
-        rate = metrics.get("refund_rate_1h")
-        stmt = mysql_insert(QianchuanOverviewDaily).values(
-            agent_id=int(agent),
-            stat_date=stat_date,
-            person=person,
-            stat_cost=metrics["stat_cost"],
-            pay_amount=metrics["pay_amount"],
-            settle_amount=metrics["settle_amount"],
-            order_count=0,
-            pay_roi=metrics["pay_roi"],
-            settle_roi=metrics["settle_roi"],
-            order_cost=None,
-            refund_rate_1h=rate,
-        )
-        updates = {
-            "stat_cost": stmt.inserted.stat_cost,
-            "pay_amount": stmt.inserted.pay_amount,
-            "settle_amount": stmt.inserted.settle_amount,
-            "pay_roi": stmt.inserted.pay_roi,
-            "settle_roi": stmt.inserted.settle_roi,
-        }
-        # 全部这一行的退货率只接受工作台合计。这次没拿到合计时，不要用各账户加权把原站的数盖掉。
-        if not (person == ALL_PERSON and official_rate is None):
-            updates["refund_rate_1h"] = stmt.inserted.refund_rate_1h
-        stmt = stmt.on_duplicate_key_update(**updates)
-        db.execute(stmt)
-    db.commit()
-    return len(rows)
-
-
-def _sum_rows(rows: list[QianchuanOverviewDaily]) -> dict[str, Any]:
+def _finish_sum(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
     bucket = _blank()
-    parts: list[dict[str, Any]] = []
-    for row in rows:
-        _add(
-            bucket,
-            {
-                "stat_cost": row.stat_cost,
-                "pay_amount": row.pay_amount,
-                "settle_amount": row.settle_amount,
-            },
-        )
-        parts.append(
-            {
-                "stat_cost": float(row.stat_cost or 0),
-                "pay_amount": float(row.pay_amount or 0),
-                "pay_roi": float(row.pay_roi) if row.pay_roi is not None else None,
-                "settle_roi": float(row.settle_roi) if row.settle_roi is not None else None,
-                "refund_rate_1h": float(row.refund_rate_1h) if row.refund_rate_1h is not None else None,
-            }
-        )
+    _add(bucket, left)
+    _add(bucket, right)
     out = _finish(bucket, [])
-    pay_roi, settle_roi = _weighted_from_parts(parts)
+    pay_roi, settle_roi = _weighted_from_parts([left, right])
     out["pay_roi"] = pay_roi
     out["settle_roi"] = settle_roi
-    out["refund_rate_1h"] = _merge_refund_rate(parts)
+    out["refund_rate_1h"] = _merge_refund_rate([left, right])
     return out
 
 
-def _overview_agent_clause():
-    agent = account_scope.agent_id()
-    if not agent:
-        return None
-    return QianchuanOverviewDaily.agent_id == int(agent)
+def empty_metrics() -> dict[str, Any]:
+    return _finish(_blank(), [])
 
 
 def _advertiser_ids(db: Session, person: str | None) -> list[int]:
@@ -251,7 +189,7 @@ def _advertiser_ids(db: Session, person: str | None) -> list[int]:
 
 
 def _from_account_daily(db: Session, days: list[str], person: str | None) -> dict[str, Any]:
-    """日汇总还没入库的日期，用账户日表补消耗、支付和净成交。"""
+    """历史日期直接用账户日表加权汇总消耗、支付、净成交和退货率。"""
     ids = _advertiser_ids(db, person)
     bucket = _blank()
     if not ids or not days:
@@ -290,50 +228,6 @@ def _from_account_daily(db: Session, days: list[str], person: str | None) -> dic
     return out
 
 
-def read_stored_range(db: Session, start: str, end: str, person: str | None) -> tuple[dict[str, Any], list[str]]:
-    """读已入库的日汇总。返回合计，以及还没有汇总行的日期。"""
-    key = person or ALL_PERSON
-    start_d = date.fromisoformat(start)
-    end_d = date.fromisoformat(end)
-    filters = [
-        QianchuanOverviewDaily.person == key,
-        QianchuanOverviewDaily.stat_date >= start_d,
-        QianchuanOverviewDaily.stat_date <= end_d,
-    ]
-    agent_clause = _overview_agent_clause()
-    if agent_clause is not None:
-        filters.append(agent_clause)
-    rows = db.scalars(select(QianchuanOverviewDaily).where(*filters)).all()
-    have = {row.stat_date.isoformat() for row in rows}
-    missing: list[str] = []
-    cursor = start_d
-    while cursor <= end_d:
-        day = cursor.isoformat()
-        if day not in have:
-            missing.append(day)
-        cursor += timedelta(days=1)
-    stored = _sum_rows(rows)
-    if missing:
-        stored = _finish_sum(stored, _from_account_daily(db, missing, person))
-    return stored, missing
-
-
-def _finish_sum(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
-    bucket = _blank()
-    _add(bucket, left)
-    _add(bucket, right)
-    out = _finish(bucket, [])
-    pay_roi, settle_roi = _weighted_from_parts([left, right])
-    out["pay_roi"] = pay_roi
-    out["settle_roi"] = settle_roi
-    out["refund_rate_1h"] = _merge_refund_rate([left, right])
-    return out
-
-
-def empty_metrics() -> dict[str, Any]:
-    return _finish(_blank(), [])
-
-
 async def metrics_for_range(
     db: Session,
     start: str,
@@ -343,7 +237,7 @@ async def metrics_for_range(
     *,
     fetch_today: bool = True,
 ) -> dict[str, Any]:
-    """区间汇总。昨天及以前走日表。今天用已发布的工作台汇总，不再为了页面去打工作台。"""
+    """区间汇总。昨天及以前用账户日表加权，今天用已发布的工作台汇总，不为页面再打工作台。"""
     today = date.today().isoformat()
     if end > today:
         end = today
@@ -352,8 +246,8 @@ async def metrics_for_range(
     history_end = yesterday if end >= today else end
     total = _finish(_blank(), [])
     if start <= history_end:
-        stored, _missing = read_stored_range(db, start, history_end, person)
-        total = _finish_sum(total, stored)
+        days = [d.isoformat() for d in pd_days(start, history_end)]
+        total = _finish_sum(total, _from_account_daily(db, days, person))
     if include_today:
         if today_part is not None:
             total = _finish_sum(total, today_part)
@@ -361,27 +255,21 @@ async def metrics_for_range(
             accounts = await load_roi2_accounts(today, today)
             total = _finish_sum(total, rollup_accounts(accounts, person))
     stored_rate = total.get("refund_rate_1h")
-    # 库里已经有退款率就直接用。没有时才问工作台。
+    # 账户日表里已经有退货率就直接用。没有时才问工作台合计。
     official = None if stored_rate is not None else await official_refund_rate(db, start, end, person)
     total["refund_rate_1h"] = official if official is not None else stored_rate
     return total
 
 
-def _store_refund_rate(db: Session, day: str, person: str, rate: float) -> None:
-    """把原站合计退货率写回这一天。没有这一行就不新建。"""
-    stat_date = date.fromisoformat(day)
-    filters = [
-        QianchuanOverviewDaily.stat_date == stat_date,
-        QianchuanOverviewDaily.person == person,
-    ]
-    agent_clause = _overview_agent_clause()
-    if agent_clause is not None:
-        filters.append(agent_clause)
-    row = db.scalar(select(QianchuanOverviewDaily).where(*filters))
-    if row is None:
-        return
-    row.refund_rate_1h = rate
-    db.commit()
+def pd_days(start: str, end: str) -> list[date]:
+    """[start, end] 闭区间的日期列表。"""
+    cursor = date.fromisoformat(start)
+    stop = date.fromisoformat(end)
+    out: list[date] = []
+    while cursor <= stop:
+        out.append(cursor)
+        cursor += timedelta(days=1)
+    return out
 
 
 async def official_refund_rate(db: Session, start: str, end: str, person: str | None) -> float | None:
@@ -413,8 +301,6 @@ async def official_refund_rate(db: Session, start: str, end: str, person: str | 
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("写原站退货率缓存失败：%s", exc)
-    if start == end and rate is not None:
-        _store_refund_rate(db, start, person_key, float(rate))
     return None if rate is None else float(rate)
 
 
