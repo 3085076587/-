@@ -867,6 +867,21 @@ async def today_plan_profit_overlay(db: Session) -> dict[int, float]:
     return out
 
 
+def _limit_to_plan_owners(db: Session, ids: set[int]) -> set[int]:
+    """把账户集合再按负责人白名单（PLAN_OWNERS）收窄。没配白名单时不限制。"""
+    if not ids or account_scope.plan_owner_names() is None:
+        return ids
+    rows = db.execute(
+        select(QianchuanAdvertiser.advertiser_id, QianchuanAdvertiser.advertiser_name)
+        .where(QianchuanAdvertiser.advertiser_id.in_([int(item) for item in ids]))
+    ).all()
+    return {
+        int(adv_id)
+        for adv_id, adv_name in rows
+        if account_scope.keeps_person(account_scope.owner_label(adv_name or "") or "")
+    }
+
+
 async def shop_profits(db: Session, start: str, end: str) -> tuple[dict[int, float] | None, str | None]:
     """每个店铺的利润。今天有计划缓存时，按计划页同一笔算法相加；没有则用总览缓存。昨天及以前读日表。
 
@@ -888,7 +903,7 @@ async def shop_profits(db: Session, start: str, end: str) -> tuple[dict[int, flo
     profits: dict[int, float] = defaultdict(float)
     have = False
     if start_d <= hist_end:
-        ids = set(account_scope.scoped_advertiser_ids(db))
+        ids = _limit_to_plan_owners(db, set(account_scope.scoped_advertiser_ids(db)))
         name_commission = await _plan_name_commissions(db, list(ids))
         for adv_id, val in product_report_service.profits_by_advertiser(
             db, start_d.isoformat(), hist_end.isoformat(), name_commission
@@ -906,7 +921,7 @@ async def shop_profits(db: Session, start: str, end: str) -> tuple[dict[int, flo
         else:
             merged = dict(today_map or {})
             merged.update(plan_map)
-            allowed = set(account_scope.scoped_advertiser_ids(db))
+            allowed = _limit_to_plan_owners(db, set(account_scope.scoped_advertiser_ids(db)))
             for adv_id, val in merged.items():
                 if allowed and int(adv_id) not in allowed:
                     continue
@@ -982,11 +997,20 @@ async def _accounts_matching_advertiser_page(
         rows = account_report_service.dashboard_accounts(db, start, end)
     else:
         rows = await load_roi2_accounts(start, end)
+    # 只算当前授权账号名下的账户：否则「全部」按授权账号循环时，每个账号都拿到全量，金额会翻倍
+    agent_ids = set(account_scope.scoped_advertiser_ids(db))
+    if agent_ids:
+        rows = [
+            item
+            for item in rows
+            if int(item.get("advertiser_id") or 0) in agent_ids
+        ]
     only = names[0] if people and len(people) == 1 else None
     kept = set(account_scope.scoped_advertiser_ids(db)) if account_scope.is_chengmai() else None
     accounts = list(dashboard_from_accounts(rows, start, end, only, kept).get("accounts") or [])
-    if people and len(people) != 1:
-        allow = set(people)
+    # 负责人白名单：names 未指定时来自 list_people，已按 PLAN_OWNERS 过滤
+    if len(names) != 1:
+        allow = set(names)
         accounts = [
             item
             for item in accounts

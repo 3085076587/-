@@ -202,13 +202,13 @@ async def _load_dashboard(
     end = end_date or today
     if end < today:
         rows = account_report_service.dashboard_accounts(db, start, end)
-        if not is_admin(username):
-            allow = set(people)
-            rows = [
-                item
-                for item in rows
-                if advertiser_dashboard_service.person_name(str(item.get("advertiser_name") or "")) in allow
-            ]
+        # 负责人白名单对 admin 同样生效：people 来自 list_people，已按 PLAN_OWNERS 过滤
+        allow = set(people)
+        rows = [
+            item
+            for item in rows
+            if advertiser_dashboard_service.person_name(str(item.get("advertiser_name") or "")) in allow
+        ]
         data = advertiser_dashboard_service.dashboard_from_accounts(rows, start, end, None, None)
         data["from_cache"] = True
         data["range"] = "custom"
