@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -10,6 +11,7 @@ from app.services import account_report_service, account_scope, advertiser_servi
 from app.services.account_access import current_username, is_admin, people_for_visible, visible_advertiser_ids
 
 router = APIRouter(tags=["Advertiser"])
+logger = logging.getLogger("uvicorn.error")
 
 
 def _people_for(db: Session, username: str) -> list[str]:
@@ -83,6 +85,46 @@ async def _attach_profits(db: Session, data: dict) -> dict:
     return data
 
 
+async def _attach_profits_all_scopes(db: Session, data: dict) -> dict:
+    """历史区间：明细是全量账户，利润却是按授权账号过滤的，所以每个账号各算一遍再合并。
+
+    不这样做，「全部」视图里另一个授权账号名下的店利润会变成 0 / 空。
+    """
+    start = data.get("start_date") or date.today().isoformat()
+    end = data.get("end_date") or start
+    targets = overview_service.auth_scopes(db, None)
+    if not targets:
+        return await _attach_profits(db, data)
+    profits: dict[int, float] = {}
+    real_profits: dict[int, float] = {}
+    note: str | None = None
+    have_profit = False
+    for agent, name, kind in targets:
+        with account_scope.activated_agent(agent, kind, name):
+            try:
+                part, part_note = await overview_service.shop_profits(db, start, end)
+            except Exception:
+                logger.exception("算店铺利润失败 agent_id=%s", agent)
+                part, part_note = None, None
+            if part is None:
+                note = note or part_note
+            else:
+                have_profit = True
+                profits.update({int(k): float(v) for k, v in part.items()})
+            try:
+                real_part, _by_day = await overview_service.real_profit_breakdown(db, start, end)
+            except Exception:
+                logger.exception("算真实利润失败 agent_id=%s", agent)
+                real_part = {}
+            real_profits.update({int(k): float(v) for k, v in (real_part or {}).items()})
+    data["profit_note"] = note
+    for acc in data.get("accounts") or []:
+        adv_id = int(acc.get("advertiser_id") or 0)
+        acc["profit"] = None if not have_profit else profits.get(adv_id, 0.0)
+        acc["real_profit"] = None if adv_id not in real_profits else real_profits[adv_id]
+    return data
+
+
 @router.get("/advertiser/sync-all", summary="同步每一个授权账号下的全部千川子账户")
 async def sync_all_advertisers(request: Request, db: Session = Depends(get_db)):
     username = current_username(request)
@@ -120,6 +162,9 @@ async def get_advertiser_dashboard(
             if len(parts) == 1:
                 return ok(parts[0])
             merged = dashboard_cache.merge_dashboards(parts)
+            # 历史日期：账户表不分授权账号，利润要按各授权账号分别算再合并
+            if parts and all(part.get("range") == "custom" for part in parts):
+                await _attach_profits_all_scopes(db, merged)
             merged["viewer"] = username
             merged["viewer_scope"] = "全部账号"
             return ok(merged)
