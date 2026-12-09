@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.log_setup import get_task_logger
 from app.clients import qianchuan_page
-from app.services import account_scope, advertiser_service, dashboard_cache, overview_service, product_refund, today_plan_cache, uni_plan_service, workbench_session
+from app.services import account_report_service, account_scope, advertiser_service, dashboard_cache, overview_service, product_refund, today_plan_cache, uni_plan_service, workbench_session
 from app.services.advertiser_dashboard import dashboard_from_accounts, list_people, load_roi2_accounts
 from app.services.sync_retry import async_retry
 
@@ -74,7 +74,40 @@ async def _refresh_today(db: Session) -> dict[str, Any]:
             end_date=today,
         )
     logger.info("今天刷新已整份替换：账户 %s", len(adv_ids))
+    await _resync_yesterday_accounts(db)
     return {"published": True, "advertisers": len(adv_ids)}
+
+
+async def _resync_yesterday_accounts(db: Session) -> None:
+    """昨天（T-1）的账户日表跟着 15 分钟任务重新入库。
+
+    每日同步在 03:00 抓完 T-1 就冻结，但支付/净成交白天还会因退款、归因
+    继续变化，导致「昨天」视图与原站对不上。这里复用同一工作台接口按当前
+    授权账号重拉一遍并 upsert（凌晨首次入库照旧保留，两个站的账户都进来）。
+    失败只记日志，不影响今天的数据。
+    """
+    day = (date.today() - timedelta(days=1)).isoformat()
+    try:
+        accounts = account_scope.only_this_shop(
+            await async_retry(
+                lambda: load_roi2_accounts(day, day),
+                attempts=3,
+                base_delay_seconds=3,
+                label=f"T-1刷新-工作台 {day}",
+            )
+        )
+        if account_scope.is_chengmai():
+            accounts = [item for item in accounts if float(item.get("stat_cost") or 0) > 0]
+        if accounts:
+            rows = account_report_service.upsert_account_day_rows(db, day, accounts)
+            logger.info(
+                "T-1 %s 账户日表已重新入库 %s 行（agent %s）",
+                day,
+                rows,
+                account_scope.agent_id(),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("T-1 %s 账户日表重刷失败（不影响今天数据）：%s", day, exc)
 
 
 async def _refresh_dashboard_today_cache(
