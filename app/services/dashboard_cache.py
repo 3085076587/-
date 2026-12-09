@@ -87,7 +87,11 @@ def cache_key(range_key: str, person: str, day: str | None = None) -> str:
 
 
 def _flight_id(range_key: str, person: str) -> str:
-    return f"{range_key}:{person}"
+    # 必须带上授权账号：不同授权下同一人名对应的账户完全不同，
+    # 只用「范围:人名」会让 A 账号的请求等到 B 账号的结果（账户数翻倍、金额错乱）。
+    from app.services import account_scope
+
+    return f"{account_scope.agent_id() or 0}:{range_key}:{person}"
 
 
 def progress_key(range_key: str) -> str:
@@ -189,8 +193,20 @@ def merge_dashboards(parts: list[dict[str, Any]]) -> dict[str, Any]:
     start = end = ""
     cached_at = ""
     from_cache = bool(parts)
+    seen_ids: set[int] = set()
     for part in parts:
-        accounts.extend(part.get("accounts") or [])
+        for item in part.get("accounts") or []:
+            try:
+                adv_id = int(item.get("advertiser_id") or 0)
+            except (TypeError, ValueError):
+                adv_id = 0
+            if adv_id:
+                if adv_id in seen_ids:
+                    # 同一个账户不能算两次，否则金额会翻倍。
+                    logger.warning("合并仪表盘时账户重复，已丢弃：%s", adv_id)
+                    continue
+                seen_ids.add(adv_id)
+            accounts.append(item)
         stale += int(part.get("stale_count") or 0)
         start = part.get("start_date") or start
         end = part.get("end_date") or end
