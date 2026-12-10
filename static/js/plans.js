@@ -412,7 +412,7 @@
             <div>ROI目标 <b>${fmtRoi(item.roi2_goal)}</b></div>
           </td>
           <td class="col-rate">
-            <input class="rate-input" type="number" min="0" max="100" step="0.1" placeholder="佣金%" data-commission-id="${item.ad_id}" value="${commissionPct(item) == null ? "" : commissionPct(item)}">${commissionFormatWarn(item)}
+            <span class="rate-field"><input class="rate-input" type="number" min="0" max="100" step="0.1" placeholder="佣金%" data-commission-id="${item.ad_id}" value="${commissionPct(item) == null ? "" : commissionPct(item)}"><span class="rate-suffix">%</span></span>${commissionFormatWarn(item)}
           </td>
           ${moneyCell(item.stat_cost)}
           ${moneyCell(item.pay_amount)}
