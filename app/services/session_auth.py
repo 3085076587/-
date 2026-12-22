@@ -21,6 +21,19 @@ COOKIE_NAME = "ad_helper_session"
 PLUGIN_SCOPE = "profit"
 PLUGIN_HEADER = "x-ad-helper-plugin"
 
+# 管理员账号不受负责人白名单限制（PLAN_OWNERS 只约束业务负责人账号）
+LOGIN_BYPASS_USERS = {"admin"}
+
+
+def login_allowed(username: str) -> bool:
+    """账号必须在 PLAN_OWNERS 白名单内才允许使用（admin 除外）。
+
+    登录接口和 login_gate 中间件共用这一判断，保证口径一致。
+    """
+    if username in LOGIN_BYPASS_USERS:
+        return True
+    return username in get_settings().plan_owners
+
 
 def _b64e(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")

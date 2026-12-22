@@ -131,6 +131,16 @@ async def login_gate(request: Request, call_next):
         return await call_next(request)
 
     user = session_auth.read_session(request)
+    if user and not session_auth.login_allowed(user.get("username", "")):
+        # 已登录但账号不在负责人白名单（PLAN_OWNERS 更新后生效）：当场失效
+        if path.startswith("/api/"):
+            return JSONResponse(
+                status_code=200,
+                content=fail(40301, "没有权限登录"),
+            )
+        resp = RedirectResponse(url="/login", status_code=302)
+        session_auth.clear_session_cookie(resp)
+        return resp
     plugin_user = None if user else session_auth.read_plugin_user(request)
     plugin_write = request.method == "POST" and path in PLUGIN_WRITE_PATHS
     plugin_read = request.method == "GET" and path in PLUGIN_READ_PATHS
