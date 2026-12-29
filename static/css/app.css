@@ -163,6 +163,36 @@ body {
     flex-direction: column;
 }
 
+/* 手机端导航汉堡按钮与抽屉遮罩（≤768px 由媒体查询启用） */
+.nav-toggle {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.nav-toggle svg {
+    width: 18px;
+    height: 18px;
+    color: var(--text);
+}
+
+.sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.4);
+    z-index: 55;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+}
+
 .topbar {
     height: 58px;
     background: rgba(255, 255, 255, 0.92);
@@ -326,10 +356,11 @@ select.topbar-account {
         min-height: 52px;
         flex-wrap: wrap;
         gap: 8px 12px;
-        padding: 10px 14px;
+        padding: 10px 12px;
     }
     .breadcrumb {
-        flex: 1 1 100%;
+        flex: 1 1 auto;
+        min-width: 0;
         white-space: nowrap;
         font-size: 15px;
     }
@@ -1539,16 +1570,23 @@ th.sortable:hover,
 }
 
 @media (max-width: 768px) {
-    .layout { flex-direction: column; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .content { padding: 16px 14px 32px; }
+    /* 手机端侧栏改为左侧抽屉：默认滑出屏幕外，顶栏汉堡按钮开关 */
     .sidebar {
-        width: 100%;
-        height: auto;
-        position: relative;
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 232px;
+        height: 100vh;
+        z-index: 60;
+        transform: translateX(-105%);
+        transition: transform 0.25s ease;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
     }
-    .nav { flex-direction: row; flex-wrap: wrap; }
-    .nav-item { width: auto; }
-    .stats { grid-template-columns: 1fr; }
-    .content { padding: 16px; }
+    body.sidebar-open .sidebar { transform: translateX(0); }
+    body.sidebar-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
+    .nav-toggle { display: inline-flex; }
 }
 
 .team-table .member-cell {

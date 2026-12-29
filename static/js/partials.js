@@ -71,6 +71,34 @@
     </div>
   `;
 
+  // 手机端抽屉导航：顶栏汉堡按钮开关侧栏，遮罩点击/选中导航后收起
+  const layoutEl = document.querySelector(".layout");
+  const topbarEl = document.querySelector(".topbar");
+  if (layoutEl && topbarEl && !document.getElementById("nav-toggle")) {
+    const toggle = document.createElement("button");
+    toggle.id = "nav-toggle";
+    toggle.type = "button";
+    toggle.className = "nav-toggle";
+    toggle.setAttribute("aria-label", "打开导航菜单");
+    toggle.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+      '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>';
+    topbarEl.insertBefore(toggle, topbarEl.firstChild);
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "sidebar-backdrop";
+    document.body.appendChild(backdrop);
+
+    const closeDrawer = () => document.body.classList.remove("sidebar-open");
+    toggle.addEventListener("click", () =>
+      document.body.classList.toggle("sidebar-open")
+    );
+    backdrop.addEventListener("click", closeDrawer);
+    mount.querySelectorAll(".nav-item").forEach((el) => {
+      el.addEventListener("click", closeDrawer);
+    });
+  }
+
   const topbarRight = document.querySelector(".topbar-right");
   if (topbarRight && !document.getElementById("topbar-user-wrap")) {
     const wrap = document.createElement("div");
