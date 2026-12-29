@@ -390,6 +390,10 @@ select.topbar-account {
     .content {
         padding: 16px 14px 32px;
     }
+    /* 总览页：页面标题与顶栏重复，手机端隐藏 */
+    .report-title {
+        display: none;
+    }
 }
 
 .cell-title {
@@ -1587,6 +1591,18 @@ th.sortable:hover,
     body.sidebar-open .sidebar { transform: translateX(0); }
     body.sidebar-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
     .nav-toggle { display: inline-flex; }
+    /* 总览页筛选条：账户名一行排满，搜索框独占下一行整宽 */
+    .filter-bar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+    .ov-search {
+        margin-left: 0;
+    }
+    .ov-search input {
+        width: 100%;
+    }
 }
 
 .team-table .member-cell {
