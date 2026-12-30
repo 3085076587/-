@@ -55,8 +55,30 @@ async def _refresh_today(db: Session) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         logger.exception("今天刷新：工作台登录没拿到，不替换已发布数据：%s", exc)
         return {"published": False, "reason": "workbench_cookie"}
+    # 工作台账户的消耗/支付索引（元），用于过滤零消耗账户
+    workbench_cost_index: dict[int, float] = {}
+    workbench_pay_index: dict[int, float] = {}
+    for item in workbench:
+        adv_id = int(item.get("advertiser_id") or 0)
+        if adv_id:
+            workbench_cost_index[adv_id] = float(item.get("stat_cost") or 0)
+            workbench_pay_index[adv_id] = float(item.get("pay_amount") or 0)
 
-    plans_by, failed = await _load_plans_concurrent(cookie, adv_ids, today, concurrency)
+    # 只给今天有消耗（或支付）的账户拉计划：无消耗账户没有计划活动，其
+    # 计划/佣金数据对快照无意义（assemble_today_snapshot 对缺计划账户本来就
+    # 按无数据处理）。这样也避开个别受限账户（如直客账户报"当前存在多个
+    # 直客账户"997）——它们零消耗时被跳过，不再拖累整份快照发布。
+    plan_ids = [
+        adv_id for adv_id in adv_ids
+        if workbench_cost_index.get(adv_id, 0.0) > 0 or workbench_pay_index.get(adv_id, 0.0) > 0
+    ]
+    if len(plan_ids) < len(adv_ids):
+        logger.info(
+            "今天刷新：%s 个账户中 %s 个今天有消耗，只拉这些账户的计划",
+            len(adv_ids),
+            len(plan_ids),
+        )
+    plans_by, failed = await _load_plans_concurrent(cookie, plan_ids, today, concurrency)
     if failed is not None:
         return failed
     for adv_id, plans in plans_by.items():
