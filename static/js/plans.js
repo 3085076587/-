@@ -373,7 +373,7 @@
     const tbody = el("plan-tbody");
     if (!list.length) {
       const emptyText = statusFilter === "running" ? "没有投放中的计划" : statusFilter === "off" ? "没有未投放的计划" : "暂无计划";
-      tbody.innerHTML = `<tr><td colspan="17" class="empty">${emptyText}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="18" class="empty">${emptyText}</td></tr>`;
       return;
     }
     const accountTotals = accountRealProfits(list);
@@ -406,6 +406,7 @@
               </div>
             </div>
           </td>
+          <td class="col-shop">${esc(shopOf(item))}</td>
           <td class="col-status">${statusText(item.status_label)}</td>
           <td class="col-budget">
             <div>预算 ${item.budget != null ? item.budget : "-"}</div>
@@ -438,6 +439,20 @@
     const matched = String((row && row.advertiser_name) || "").match(/\(([^)]+)\)/);
     if (matched) return matched[1].trim();
     return String((row && row.person) || "");
+  }
+
+  // 抖音店铺：取账户名两个横杠之间的关键词（如 吴趣s-利晨-4号(张晨乐) → 利晨），再拼店铺名。
+  const SHOP_NAME_MAP = {
+    "利晨": "利晨好物严选",
+    "好杰": "好杰好物严选",
+    "城顷": "城顷好物严选",
+    "豪长庭": "豪长庭好味优选",
+  };
+
+  function shopOf(item) {
+    const matched = String((item && item.advertiser_name) || "").match(/^[^-]+-([^-]+)-/);
+    const key = matched ? matched[1].trim() : "";
+    return SHOP_NAME_MAP[key] || "";
   }
 
   function planById(adId) {
@@ -645,7 +660,7 @@
       toast("开始日期不能晚于结束日期", "warn");
       return;
     }
-    el("plan-tbody").innerHTML = '<tr><td colspan="17" class="empty">正在读取各账户的计划…</td></tr>';
+    el("plan-tbody").innerHTML = '<tr><td colspan="18" class="empty">正在读取各账户的计划…</td></tr>';
     const qs = agentParams(new URLSearchParams({
       start_date: start,
       end_date: end,
@@ -669,7 +684,7 @@
       await migrateLocalCommission();
       showCommissionNotice();
     } catch (err) {
-      el("plan-tbody").innerHTML = `<tr><td colspan="17" class="empty">${esc(err.message || "拉取失败")}</td></tr>`;
+      el("plan-tbody").innerHTML = `<tr><td colspan="18" class="empty">${esc(err.message || "拉取失败")}</td></tr>`;
       throw err;
     }
   }
