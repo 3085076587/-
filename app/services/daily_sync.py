@@ -13,10 +13,11 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.clients import qianchuan_page
 from app.core.config import get_settings
 from app.core.log_setup import get_task_logger
 from app.models.advertiser import QianchuanAdvertiser
-from app.services import account_report_service, account_scope, product_report_service, token_store
+from app.services import account_report_service, account_scope, product_report_service, token_store, workbench_session
 from app.services.advertiser_dashboard import load_roi2_accounts
 from app.services.daily_sync_status import mark_finished, mark_running
 from app.services.sync_retry import async_retry
@@ -206,6 +207,48 @@ async def sync_day_all(db: Session, day: str) -> dict[str, Any]:
 
         post_markers = product_report_service.finalize_product_markers_for_day(db, day, adv_ids)
         result["markers_filled"] = int(pre_markers) + int(post_markers)
+
+        # 橙方（全域投放）商品：走千川页面接口，与开放平台通道并存。
+        # 开放平台拿不到的橙方商品这里补齐；(账户, 商品, 日期) 键相同直接覆盖，不会重复入库。
+        cookie = ""
+        try:
+            cookie = (workbench_session.get_session(db).cookie or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("每日同步 %s：橙方通道拿不到工作台登录：%s", day, exc)
+        overall_ok = overall_fail = 0
+        if cookie:
+            for adv in adv_ids:
+                try:
+                    rows = await async_retry(
+                        lambda adv=adv: qianchuan_page.fetch_overall_marketing_plans(cookie, adv, day, day),
+                        attempts=2,
+                        base_delay_seconds=base_delay,
+                        label=f"每日同步-橙方 账户{adv} {day}",
+                    )
+                    product_rows = [
+                        {
+                            "product_id": row["product_id"],
+                            "product_name": row["product_name"],
+                            "cost": row["stat_cost"],
+                            "pay_amount": row["pay_amount"],
+                            "pay_roi": row["pay_roi"],
+                            "settle_amount": row["settle_amount"],
+                            "settle_roi": row["settle_roi"],
+                            "refund_rate_1h": row["refund_rate_1h"],
+                            "order_count": row["order_count"],
+                        }
+                        for row in rows
+                    ]
+                    product_report_service.upsert_products(
+                        db, adv, product_rows, stat_date=date.fromisoformat(day)
+                    )
+                    overall_ok += 1
+                except Exception as exc:  # noqa: BLE001
+                    overall_fail += 1
+                    logger.warning("每日同步-橙方失败 账户%s %s：%s", adv, day, exc)
+            logger.info("每日同步 %s：橙方商品 成功 %s / 失败 %s / 共 %s", day, overall_ok, overall_fail, len(adv_ids))
+        result["overall_ok"] = overall_ok
+        result["overall_fail"] = overall_fail
         still_missing = product_report_service.advertisers_missing_product_marker(db, day, adv_ids)
         ok = len(adv_ids) - len(still_missing)
         result.update(

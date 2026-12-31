@@ -156,7 +156,7 @@ async def _fetch_account_plans(advertiser_id: int, start: str, end: str, cookie:
     """一个账户的推商品计划。页面能拉就用页面，否则走开放平台，不拉乘方和直播。"""
     if cookie:
         try:
-            return await qianchuan_page.fetch_product_plans(cookie, advertiser_id, start, end)
+            return await qianchuan_page.fetch_account_plans_merged(cookie, advertiser_id, start, end)
         except AppError as exc:
             if exc.code in (40121, 40421):
                 raise

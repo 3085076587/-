@@ -180,7 +180,7 @@ async def _load_plans_concurrent(
                 return
             try:
                 plans = await async_retry(
-                    lambda adv_id=adv_id: qianchuan_page.fetch_product_plans(cookie, adv_id, today, today),
+                    lambda adv_id=adv_id: qianchuan_page.fetch_account_plans_merged(cookie, adv_id, today, today),
                     attempts=4,
                     base_delay_seconds=3,
                     label=f"今天刷新-计划 {adv_id}",

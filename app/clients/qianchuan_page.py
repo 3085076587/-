@@ -275,3 +275,210 @@ async def fetch_product_plans(
                 break
             page += 1
     return plans
+
+
+# ---------------------------------------------------------------- 橙方（全域投放）
+
+_OVERALL_REQUIRED_URL = f"{_ORIGIN}/ad/api/pmc/agw/overall-marketing/ListMarketingProducts4RequiredModule"
+_OVERALL_OPTIONAL_URL = f"{_ORIGIN}/ad/api/pmc/agw/overall-marketing/ListMarketingProducts4OptionalModule"
+_OVERALL_DATASET = "overall_marketing_qianchuan_product_data"
+_OVERALL_METRICS = [
+    "stat_cost_for_overall_roi2",
+    "stat_cost_for_roi2",
+    "total_pay_order_count_for_roi2",
+    "total_pay_order_gmv_for_roi2",
+    "total_prepay_and_pay_settle_overall_roi2_1h",
+    "total_order_settle_amount_for_roi2_1h",
+    "total_refund_order_gmv_for_roi2_1h_rate",
+]
+
+
+def _overall_metric(metrics: dict[str, Any], key: str) -> float | None:
+    """橙方指标是 {'Value': 1.5, 'ValueStr': '1.50'} 或纯数字，取数值。"""
+    raw = metrics.get(key)
+    if isinstance(raw, dict):
+        raw = raw.get("Value", raw.get("value"))
+    return _num(raw)
+
+
+def _overall_required_body(start: str, end: str, page: int) -> dict[str, Any]:
+    return {
+        "Filter": {
+            "TimeRange": {"StartTime": f"{start} 00:00:00", "EndTime": f"{end} 23:59:59"},
+            "IsOverallRoi": 1,
+        },
+        "ListProductsModules": [1, 2],
+        "Metrics": list(_OVERALL_METRICS),
+        "SophonxDataSetKey": _OVERALL_DATASET,
+        "OrderBy": {"Field": "stat_cost_for_overall_roi2", "Type": 2},
+        "PageParams": {"Page": page, "PageSize": _PAGE_SIZE},
+    }
+
+
+def _overall_optional_body(session_id: str) -> dict[str, Any]:
+    return {
+        "ListProductsModules": [3, 4, 5, 6, 7, 8],
+        "SessionID": session_id,
+        "SophonxDataSetKey": _OVERALL_DATASET,
+    }
+
+
+def _overall_row(advertiser_id: int, info: dict[str, Any], metrics: dict[str, Any]) -> dict[str, Any]:
+    """橙方是商品维：一个商品一行，统计从 ProductStatsMap 来。"""
+    product = info.get("ProductInfo") or {}
+    try:
+        pid = int(product.get("id") or info.get("ProductId") or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    name = str(product.get("name") or "")
+    image = str(product.get("mainImageUrl") or product.get("image") or "")
+    refund = _overall_metric(metrics, "total_refund_order_gmv_for_roi2_1h_rate")
+    if refund is not None:
+        raw = metrics.get("total_refund_order_gmv_for_roi2_1h_rate")
+        text = str(raw.get("ValueStr") or "") if isinstance(raw, dict) else ""
+        if text.endswith("%") or refund > 1:
+            refund = refund / 100.0
+        if refund < 0 or refund > 1:
+            refund = None
+    roi = _overall_metric(metrics, "total_prepay_and_pay_settle_overall_roi2_1h")
+    orders = _overall_metric(metrics, "total_pay_order_count_for_roi2")
+    return {
+        "advertiser_id": advertiser_id,
+        "ad_id": pid,
+        "ad_name": name,
+        "product_id": pid,
+        "product_ids": [pid] if pid else [],
+        "product_name": name,
+        "product_image": image,
+        "opt_status": "ENABLE",
+        "status": "OVERALL_MARKETING",
+        "status_label": "橙方投放",
+        "enabled": True,
+        "budget": None,
+        "budget_mode": None,
+        "roi2_goal": None,
+        "deep_external_action": "",
+        "stat_cost": round(_overall_metric(metrics, "stat_cost_for_overall_roi2") or 0.0, 2),
+        "pay_amount": round(_overall_metric(metrics, "total_pay_order_gmv_for_roi2") or 0.0, 2),
+        "pay_roi": round(roi, 4) if roi is not None else None,
+        "settle_amount": round(_overall_metric(metrics, "total_order_settle_amount_for_roi2_1h") or 0.0, 2),
+        "settle_roi": round(roi, 4) if roi is not None else None,
+        "refund_rate_1h": round(refund, 6) if refund is not None else None,
+        "order_count": int(round(orders)) if orders is not None else 0,
+        "stats_from_page": True,
+    }
+
+
+async def _overall_session_and_page(
+    client: httpx.AsyncClient,
+    cookie: str,
+    advertiser_id: int,
+    start: str,
+    end: str,
+    page: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """建橙方查询会话并取一页商品统计，返回（行, 总页数）。"""
+    response = await client.post(
+        _OVERALL_REQUIRED_URL,
+        params={"aavid": str(advertiser_id)},
+        headers=_headers(cookie, advertiser_id),
+        json=_overall_required_body(start, end, page),
+    )
+    if response.status_code in {301, 302, 401, 403} or "text/html" in response.headers.get("content-type", ""):
+        raise AppError("千川页面登录已失效，需要重新登录工作台", code=40121)
+    payload = response.json()
+    if payload.get("status_code", 0) not in (0, "0"):
+        raise AppError(str(payload.get("message") or "橙方会话创建失败"), code=50221)
+    session_id = str((payload.get("data") or {}).get("SessionID") or "")
+    if not session_id:
+        raise AppError("橙方会话没有返回 SessionID", code=50221)
+
+    second = await client.post(
+        _OVERALL_OPTIONAL_URL,
+        params={"aavid": str(advertiser_id)},
+        headers=_headers(cookie, advertiser_id),
+        json=_overall_optional_body(session_id),
+    )
+    if second.status_code in {301, 302, 401, 403} or "text/html" in second.headers.get("content-type", ""):
+        raise AppError("千川页面登录已失效，需要重新登录工作台", code=40121)
+    body = second.json()
+    if body.get("status_code", 0) not in (0, "0"):
+        raise AppError(str(body.get("message") or "橙方商品列表请求失败"), code=50221)
+    data = body.get("data") or {}
+    stats_map = data.get("ProductStatsMap") or {}
+    infos = data.get("MarketingProductInfos") or []
+    rows: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for info in infos:
+        if not isinstance(info, dict):
+            continue
+        product = info.get("ProductInfo") or {}
+        try:
+            pid = int(product.get("id") or info.get("ProductId") or 0)
+        except (TypeError, ValueError):
+            pid = 0
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        metrics = {}
+        for k in (str(pid), pid):
+            stats = stats_map.get(k)
+            if isinstance(stats, dict):
+                metrics = stats.get("Metrics") or {}
+                break
+        rows.append(_overall_row(advertiser_id, info, metrics))
+    pagination = data.get("Pagination") or {}
+    try:
+        total_page = int(pagination.get("TotalPage") or 1)
+    except (TypeError, ValueError):
+        total_page = 1
+    logger.info(
+        "橙方商品页 账户 %s %s~%s 第 %s/%s 页 %s 条",
+        advertiser_id, start, end, page, total_page, len(rows),
+    )
+    return rows, total_page
+
+
+async def fetch_overall_marketing_plans(
+    cookie: str,
+    advertiser_id: int,
+    start: str,
+    end: str,
+) -> list[dict[str, Any]]:
+    """拉一个店的橙方（全域投放）商品计划。两步链路：先建会话再取数。"""
+    if not (cookie or "").strip():
+        raise AppError("工作台登录还没有保存，无法从千川页面拉取橙方计划", code=40421)
+    rows: list[dict[str, Any]] = []
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
+        page = 1
+        while page <= 20:
+            part, total_page = await _overall_session_and_page(
+                client, cookie, advertiser_id, start, end, page
+            )
+            rows.extend(part)
+            if page >= total_page or len(part) < _PAGE_SIZE:
+                break
+            page += 1
+    return rows
+
+
+async def fetch_account_plans_merged(
+    cookie: str,
+    advertiser_id: int,
+    start: str,
+    end: str,
+) -> list[dict[str, Any]]:
+    """推商品计划（旧接口）+ 橙方商品（新接口）合并返回。
+
+    橙方失败不阻断旧数据展示，只记日志；登录失效仍然抛出。
+    """
+    plans = await fetch_product_plans(cookie, advertiser_id, start, end)
+    try:
+        plans = plans + await fetch_overall_marketing_plans(cookie, advertiser_id, start, end)
+    except AppError as exc:
+        if exc.code in (40121, 40421):
+            raise
+        logger.warning("橙方计划没拉到 advertiser=%s：%s", advertiser_id, exc.msg)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("橙方计划没拉到 advertiser=%s：%s", advertiser_id, exc)
+    return plans
