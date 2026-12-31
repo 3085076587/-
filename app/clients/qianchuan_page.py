@@ -344,10 +344,15 @@ def _overall_row(advertiser_id: int, info: dict[str, Any], metrics: dict[str, An
     product = info.get("ProductInfo") or {}
     pid = _overall_product_id(product, info)
     name = str(product.get("Name") or product.get("name") or "")
-    image = str(
-        product.get("Img") or product.get("MainImg") or product.get("Image")
-        or product.get("mainImageUrl") or product.get("image") or ""
-    )
+    # 图片键是 MainImageUrl（大写驼峰）；Image 是 {"Uri":..., "UrlList":[...]} 字典，不能直接当 URL。
+    image = str(product.get("MainImageUrl") or "")
+    if not image:
+        img = product.get("Image")
+        if isinstance(img, dict):
+            urls = img.get("UrlList") or []
+            image = str(urls[0]) if urls else ""
+        elif isinstance(img, str):
+            image = img
     refund = _overall_metric(metrics, "total_refund_order_gmv_for_roi2_1h_rate")
     if refund is not None:
         raw = metrics.get("total_refund_order_gmv_for_roi2_1h_rate")

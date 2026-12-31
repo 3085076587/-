@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.clients.oceanengine import OceanEngineClient
 from app.core.exceptions import AppError, OceanEngineApiError
 from app.models.plan_commission import PlanCommission
+from app.models.qianchuan_product import QianchuanProduct
 from app.schemas.plan import UpdateRoiIn, UpdateRoiOut, UpdateStatusIn
 from app.services import plan_commission_sync, reminder_service, token_store
 
@@ -244,7 +245,11 @@ async def list_uni_plans(
 
 
 def apply_local_commission(db: Session, advertiser_id: int, plans: list[dict[str, Any]]) -> None:
-    """用手填佣金和计划名称补佣金，不再为了佣金去打开放平台。"""
+    """用手填佣金和计划名称补佣金，不再为了佣金去打开放平台。
+
+    优先级：计划佣金(PlanCommission 按 ad_id) > 商品佣金(qianchuan_product 按 product_id，
+    橙方行 ad_id=商品ID 也能对上) > 计划名称里的「佣金:xx%」。
+    """
     saved = {
         int(row.ad_id): float(row.commission_pct)
         for row in db.scalars(
@@ -252,10 +257,28 @@ def apply_local_commission(db: Session, advertiser_id: int, plans: list[dict[str
         ).all()
         if float(row.commission_pct) > 0
     }
+    product_pct = {
+        int(row.product_id): float(row.commission_pct)
+        for row in db.scalars(
+            select(QianchuanProduct).where(
+                QianchuanProduct.advertiser_id == advertiser_id,
+                QianchuanProduct.commission_pct.is_not(None),
+            )
+        ).all()
+        if float(row.commission_pct or 0) > 0
+    }
     for item in plans:
         ad_id = int(item.get("ad_id") or 0)
         name = str(item.get("ad_name") or "")
-        item["commission_pct"] = plan_commission_sync.resolve_plan_commission_pct(name, ad_id, saved)
+        pct = plan_commission_sync.resolve_plan_commission_pct(name, ad_id, saved)
+        if pct is None:
+            try:
+                pid = int(item.get("product_id") or 0)
+            except (TypeError, ValueError):
+                pid = 0
+            if pid and pid in product_pct:
+                pct = round(product_pct[pid], 2)
+        item["commission_pct"] = pct
         item["commission_format_warning"] = plan_commission_sync.commission_name_format_warning(name)
 
 
