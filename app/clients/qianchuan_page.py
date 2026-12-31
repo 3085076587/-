@@ -323,15 +323,31 @@ def _overall_optional_body(session_id: str) -> dict[str, Any]:
     }
 
 
+def _overall_product_id(product: dict[str, Any], info: dict[str, Any]) -> int:
+    """橙方 ProductInfo 的商品 ID 键是 ID（大写）。"""
+    for key in ("ID", "Id", "id"):
+        raw = product.get(key)
+        if raw not in (None, "", "0", 0):
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                continue
+    raw = info.get("ProductId")
+    try:
+        return int(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _overall_row(advertiser_id: int, info: dict[str, Any], metrics: dict[str, Any]) -> dict[str, Any]:
     """橙方是商品维：一个商品一行，统计从 ProductStatsMap 来。"""
     product = info.get("ProductInfo") or {}
-    try:
-        pid = int(product.get("id") or info.get("ProductId") or 0)
-    except (TypeError, ValueError):
-        pid = 0
-    name = str(product.get("name") or "")
-    image = str(product.get("mainImageUrl") or product.get("image") or "")
+    pid = _overall_product_id(product, info)
+    name = str(product.get("Name") or product.get("name") or "")
+    image = str(
+        product.get("Img") or product.get("MainImg") or product.get("Image")
+        or product.get("mainImageUrl") or product.get("image") or ""
+    )
     refund = _overall_metric(metrics, "total_refund_order_gmv_for_roi2_1h_rate")
     if refund is not None:
         raw = metrics.get("total_refund_order_gmv_for_roi2_1h_rate")
@@ -413,10 +429,7 @@ async def _overall_session_and_page(
         if not isinstance(info, dict):
             continue
         product = info.get("ProductInfo") or {}
-        try:
-            pid = int(product.get("id") or info.get("ProductId") or 0)
-        except (TypeError, ValueError):
-            pid = 0
+        pid = _overall_product_id(product, info)
         if not pid or pid in seen:
             continue
         seen.add(pid)
