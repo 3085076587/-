@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.core.config import get_settings
-from app.core.database import SessionLocal
 from app.core.exceptions import AppError
 from app.core.response import ok
 from app.models.advertiser import QianchuanAdvertiser
@@ -153,30 +152,8 @@ def _stamp_plans(plans: list[dict], shop: dict) -> list[dict]:
 
 
 async def _fetch_account_plans(advertiser_id: int, start: str, end: str, cookie: str) -> list[dict]:
-    """一个账户的推商品计划。页面能拉就用页面，否则走开放平台，不拉乘方和直播。"""
-    if cookie:
-        try:
-            return await qianchuan_page.fetch_account_plans_merged(cookie, advertiser_id, start, end)
-        except AppError as exc:
-            if exc.code in (40121, 40421):
-                raise
-            logger.warning("千川页面计划没拉到，改走开放平台 advertiser=%s：%s", advertiser_id, exc.msg)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("千川页面计划没拉到，改走开放平台 advertiser=%s：%s", advertiser_id, exc)
-    db = SessionLocal()
-    try:
-        data = await uni_plan_service.list_uni_plans(
-            db,
-            advertiser_id,
-            start_date=start,
-            end_date=end,
-            sync_commission=False,
-        )
-        plans = list(data.get("plans") or [])
-        await uni_plan_service.attach_product_stats(db, advertiser_id, start, end, plans)
-        return plans
-    finally:
-        db.close()
+    """一个账户的橙方计划，只走千川页面接口（全域投放已弃用）。"""
+    return await qianchuan_page.fetch_overall_plans(cookie, advertiser_id, start, end)
 
 
 @router.get("/plan/uni/board", summary="当前账号下全部账户的推商品计划")
@@ -372,7 +349,7 @@ async def _plans_from_qianchuan_page(db, advertiser_id: int, start: str, end: st
     if row is None or not (row.cookie or "").strip():
         return None
     try:
-        plans = await qianchuan_page.fetch_product_plans(row.cookie, advertiser_id, start, end)
+        plans = await qianchuan_page.fetch_overall_plans(row.cookie, advertiser_id, start, end)
     except AppError as exc:
         if exc.code in (40121, 40421):
             raise

@@ -220,7 +220,7 @@ async def sync_day_all(db: Session, day: str) -> dict[str, Any]:
             for adv in adv_ids:
                 try:
                     rows = await async_retry(
-                        lambda adv=adv: qianchuan_page.fetch_overall_marketing_plans(cookie, adv, day, day),
+                        lambda adv=adv: qianchuan_page.fetch_overall_plans(cookie, adv, day, day),
                         attempts=2,
                         base_delay_seconds=base_delay,
                         label=f"每日同步-橙方 账户{adv} {day}",
