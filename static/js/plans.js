@@ -398,7 +398,7 @@
             <div class="plan-info">
               ${img}
               <div>
-                <div class="cell-title">${item.ad_name || "-"}</div>
+                <div class="cell-title">${item.ad_name || "-"}${shopFormatWarn(item)}</div>
                 <div class="cell-sub">${esc(item.advertiser_name || "")}</div>
                 <div class="cell-sub" data-account-profit-for="${item.ad_id}">${accountProfit == null ? "账号利润 -" : `账号利润 ${fmtMoney(accountProfit)}`}</div>
                 <div class="cell-sub">${item.product_name || ""}</div>
@@ -442,6 +442,7 @@
   }
 
   // 抖音店铺：取账户名两个横杠之间的关键词（如 吴趣s-利晨-4号(张晨乐) → 利晨），再拼店铺名。
+  // 只显示开关开着的计划；账户名缺两个横杠识别不出时，在计划信息栏标红色感叹号。
   const SHOP_NAME_MAP = {
     "利晨": "利晨好物严选",
     "好杰": "好杰好物严选",
@@ -449,10 +450,22 @@
     "豪长庭": "豪长庭好味优选",
   };
 
+  function shopKeyMatch(item) {
+    return String((item && item.advertiser_name) || "").match(/^[^-]+-([^-]+)-/);
+  }
+
   function shopOf(item) {
-    const matched = String((item && item.advertiser_name) || "").match(/^[^-]+-([^-]+)-/);
+    if (!(item && item.enabled)) return "";
+    const matched = shopKeyMatch(item);
     const key = matched ? matched[1].trim() : "";
     return SHOP_NAME_MAP[key] || "";
+  }
+
+  function shopFormatWarn(item) {
+    if (!(item && item.enabled)) return "";
+    return shopKeyMatch(item)
+      ? ""
+      : '<span class="shop-warn" title="账户名里没识别出两个横杠夹的店铺名，格式可能不对">❗</span>';
   }
 
   function planById(adId) {

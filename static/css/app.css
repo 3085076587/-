@@ -1251,6 +1251,7 @@ th.sortable:hover,
 .plans-table .col-switch { width: 64px; }
 .plans-table .col-info { width: 360px; }
 .plans-table .col-shop { width: 130px; }
+.plans-table .shop-warn { color: #e34d59; margin-left: 4px; font-style: normal; }
 .plans-table .col-status { width: 96px; }
 .plans-table .col-budget { width: 148px; }
 .plans-table .col-num { width: 112px; }
